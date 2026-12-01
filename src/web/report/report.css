@@ -1,105 +1,148 @@
 .report {
-  --report-surface: #ffffff;
-  --report-ink: #101412;
-  --report-muted: #555b60;
-  --report-rule: #c9cccd;
-  --report-track: #eef0ef;
-  --report-fill: #14552f;
-  --report-gap: #8a9096;
-  --report-notice: #7a5410;
-  margin: 56px 0 32px;
-  padding: 24px;
-  border: 1px solid var(--report-rule);
-  border-radius: 8px;
-  background: var(--report-surface);
-  color: var(--report-ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
 }
-@media (prefers-color-scheme: dark) {
-  .report {
-    --report-surface: #151917;
-    --report-ink: #eef1ef;
-    --report-muted: #aab1b6;
-    --report-rule: #3a4140;
-    --report-track: #232a27;
-    --report-fill: #5fbf85;
-    --report-gap: #8f979c;
-    --report-notice: #e3b25a;
-  }
+.report-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: baseline;
 }
-.report .muted,
-.report .coverage {
-  color: var(--report-muted);
+.report-heading .mono {
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.report .notice {
-  color: var(--report-notice);
-}
-.report .coverage {
-  font-size: 14px;
-  margin: 0 0 16px;
+.report-charts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--ink);
 }
 .report .chart {
-  padding: 20px 0;
-  border-top: 1px solid var(--report-rule);
+  min-width: 0;
+  padding: 20px 22px 22px;
 }
-.report h3 {
-  font-weight: 650;
+.report .chart + .chart {
+  border-left: 1px solid var(--border);
 }
-.report .bars {
-  padding: 0;
-  margin: 0 0 16px;
+.report .chart h2 {
+  font-size: 15px;
+}
+.report .chart-unit {
+  font: 400 12px/1.45 var(--mono);
+  color: var(--muted);
+  margin: 2px 0 14px;
 }
 .report .bars li {
   display: grid;
-  grid-template-columns: minmax(150px, 1.1fr) 2fr minmax(140px, 1.4fr);
-  gap: 12px;
+  grid-template-columns: minmax(110px, 150px) minmax(30px, 1fr) 56px;
+  gap: 10px;
   align-items: center;
-  padding: 4px 0;
-  font-size: 15px;
+  padding: 5px 0;
+  font: 400 13px/1.45 var(--mono);
+}
+.report .chart-pauses .bars li {
+  grid-template-columns: minmax(110px, 150px) minmax(30px, 1fr) 76px;
+}
+.report .chart-corrections .bars li {
+  grid-template-columns: minmax(110px, 150px) minmax(30px, 1fr) 60px;
 }
 .report .bar-track {
+  display: block;
   width: 100%;
   height: 14px;
-  background: var(--report-track);
-  border-radius: 4px;
+  background: #f1f1f1;
+}
+.report .bar-label {
+  overflow-wrap: anywhere;
 }
 .report .bar-fill {
-  fill: var(--report-fill);
+  fill: var(--ink);
 }
 .report .bar-gap {
   fill: none;
-  stroke: var(--report-gap);
+  stroke: #a0a0a0;
   stroke-width: 1;
   stroke-dasharray: 3 2;
   vector-effect: non-scaling-stroke;
 }
-.report .bars li.absent .bar-value {
-  font-style: italic;
-  color: var(--report-muted);
+.report .absent .bar-value {
+  color: var(--muted);
+  font-size: 11px;
 }
 .report .bar-value {
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.report table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  display: block;
+.report .bar-value strong {
+  font-weight: 600;
+}
+.report .chart-footnote {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 10px 0 0;
+}
+.bottleneck-card {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  border: 1px solid var(--ink);
+}
+.bottleneck-card > section {
+  padding: 20px 22px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bottleneck-improvement {
+  border-left: 1px solid var(--border);
+}
+.bottleneck-observed h2 {
+  font-size: 20px;
+  margin-top: 6px;
+}
+.bottleneck-observed p {
+  max-width: 64ch;
+}
+.bottleneck-observed details {
+  margin-top: 10px;
+}
+.report details > summary {
+  width: fit-content;
+  font: 500 13px/1.45 var(--mono);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.report details > summary:hover {
+  color: var(--accent);
+}
+.report-details {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+}
+.report-table-scroll {
   overflow-x: auto;
+  margin-top: 12px;
+}
+.report table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .report caption {
   text-align: left;
-  color: var(--report-muted);
-  padding-bottom: 8px;
+  color: var(--muted);
+  padding-bottom: 6px;
 }
 .report th,
 .report td {
   padding: 4px 8px;
-  border-bottom: 1px solid var(--report-rule);
   text-align: right;
+  border-bottom: 1px solid var(--border);
 }
 .report th[scope='row'],
-.report thead th:first-child {
+.report th:first-child {
   text-align: left;
   font-weight: 500;
 }
@@ -109,11 +152,7 @@
   font-size: 12px;
 }
 .report td.gap {
-  font-style: italic;
-  color: var(--report-muted);
-}
-.report .records {
-  padding: 0;
+  color: var(--muted);
 }
 .report .records li {
   display: flex;
@@ -121,24 +160,55 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--report-rule);
-  font-size: 15px;
+  border-bottom: 1px solid var(--border);
 }
 .report .records form {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
 }
-.report select {
-  font: inherit;
-  padding: 4px;
+.report .records a {
+  display: inline-block;
+  margin-top: 5px;
 }
-@media (max-width: 700px) {
-  .report {
-    padding: 16px;
+.report-samples h3 {
+  font-size: 18px;
+}
+.report-samples > button {
+  margin: 10px 0;
+}
+@media (max-width: 1120px) {
+  .report-charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .report .bars li {
-    grid-template-columns: 1fr;
-    gap: 4px;
+  .report .chart-corrections {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+@media (max-width: 760px) {
+  .report-charts,
+  .bottleneck-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report .chart + .chart,
+  .bottleneck-improvement {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+@media (max-width: 480px) {
+  .report .chart,
+  .bottleneck-card > section {
+    padding-inline: 14px;
+  }
+  .report .bars li,
+  .report .chart-pauses .bars li,
+  .report .chart-corrections .bars li {
+    grid-template-columns: minmax(96px, 2fr) minmax(30px, 1fr) 48px;
+    gap: 8px;
+    font-size: 11px;
   }
 }

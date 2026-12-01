@@ -6,7 +6,7 @@
 .identity-block {
   margin: 20px 0;
 }
-.identity-block h3 {
+.identity-block h2 {
   margin-bottom: 8px;
 }
 .identity-ticket {
@@ -47,7 +47,7 @@
   padding: 12px 0;
   overflow-wrap: anywhere;
 }
-.identity-list h4 {
+.identity-list h3 {
   margin: 0 0 4px;
 }
 .identity-aliases {

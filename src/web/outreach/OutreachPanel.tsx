@@ -20,7 +20,9 @@ function Position({
   position,
   run,
   busy,
+  focused,
 }: {
+  focused: boolean;
   position: OutreachPosition;
   run: (path: string, body?: unknown, method?: string) => Promise<void>;
   busy: boolean;
@@ -63,10 +65,10 @@ function Position({
     setCopied(true);
   }
   return (
-    <article className="outreach-position">
-      <h3>
+    <article className={`outreach-position${focused ? ' focused-ticket' : ''}`}>
+      <h2>
         {position.employer} · {position.title}
-      </h3>
+      </h2>
       {position.worker && (
         <p className="muted">
           Worker: {position.worker.outcome.replaceAll('_', ' ')}
@@ -301,7 +303,10 @@ function Position({
 }
 
 /** Outreach after confirmed submission: domain, shortlist, review, delivery and LinkedIn record. */
-export function OutreachPanel() {
+export function OutreachPanel({
+  ticketId,
+  onChanged,
+}: { ticketId?: string; onChanged?: () => Promise<void> } = {}) {
   const [view, setView] = useState<OutreachView>({ positions: [] }),
     [setup, setSetup] = useState<SetupResult | null>(null),
     [error, setError] = useState(''),
@@ -318,6 +323,7 @@ export function OutreachPanel() {
     try {
       await api(path, { method, body: JSON.stringify(body) });
       await refresh();
+      await onChanged?.();
     } catch (error) {
       setError((error as Error).message);
       await refresh().catch(() => undefined);
@@ -341,9 +347,15 @@ export function OutreachPanel() {
       setBusy(false);
     }
   }
+  const positions = ticketId
+    ? [
+        ...view.positions.filter((item) => item.ticket?.id === ticketId),
+        ...view.positions.filter((item) => item.ticket?.id !== ticketId),
+      ]
+    : view.positions;
   return (
     <section className="outreach">
-      <h2>Outreach</h2>
+      <h1>Outreach</h1>
       <p className="muted">
         Starts only after a confirmed submission. Nothing is sent until you
         approve.
@@ -353,14 +365,14 @@ export function OutreachPanel() {
         disabled={busy}
         onClick={() => void verify()}
       >
-        Verify Apollo and Gmail setup
+        Verify contact provider and Gmail
       </button>
       {setup && (
         <ul className="outreach-setup">
           {[
             ...setup.apollo.checks.map((c) => ({
               ...c,
-              name: `Apollo ${c.name}`,
+              name: `Contacts ${c.name}`,
             })),
             ...setup.smtp.checks.map((c) => ({
               ...c,
@@ -380,10 +392,11 @@ export function OutreachPanel() {
       {!view.positions.length ? (
         <p className="muted">No confirmed applications in outreach yet.</p>
       ) : (
-        view.positions.map((position) => (
+        positions.map((position) => (
           <Position
             key={`${position.jobId}-${position.review?.version ?? 0}`}
             position={position}
+            focused={!!ticketId && position.ticket?.id === ticketId}
             run={run}
             busy={busy}
           />

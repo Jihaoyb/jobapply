@@ -27,7 +27,9 @@ function Question({
   question,
   busy,
   onResolve,
+  focused,
 }: {
+  focused: boolean;
   question: PendingQuestion;
   busy: boolean;
   onResolve: (action: string, answer?: string) => Promise<void>;
@@ -35,7 +37,7 @@ function Question({
   const [answer, setAnswer] = useState('');
   const ready = answer.trim().length > 0;
   return (
-    <article className="answer-question">
+    <article className={`answer-question${focused ? ' focused-ticket' : ''}`}>
       <h3>{question.question}</h3>
       <p className="muted">
         {question.employer} · {question.role} ·{' '}
@@ -180,7 +182,10 @@ function AnswerRow({
 }
 
 /** Answer bank: pending questions, saved answers by scope, and alias approval. */
-export function AnswersPanel() {
+export function AnswersPanel({
+  ticketId,
+  onChanged,
+}: { ticketId?: string; onChanged?: () => Promise<void> } = {}) {
   const [questions, setQuestions] = useState<PendingQuestion[]>([]),
     [answers, setAnswers] = useState<SavedAnswer[]>([]),
     [aliases, setAliases] = useState<AnswerAlias[]>([]),
@@ -207,6 +212,7 @@ export function AnswersPanel() {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       await refresh();
+      await onChanged?.();
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -214,17 +220,24 @@ export function AnswersPanel() {
     }
   }
   const proposed = aliases.filter((alias) => alias.status === 'proposed');
+  const ordered = ticketId
+    ? [
+        ...questions.filter((item) => item.ticketId === ticketId),
+        ...questions.filter((item) => item.ticketId !== ticketId),
+      ]
+    : questions;
   return (
     <section className="answers">
-      <h2>Answer bank</h2>
+      <h1>Answer bank</h1>
       {error && <p role="alert">{error}</p>}
       {questions.length > 0 && (
         <div className="answer-pending">
-          <h3>Questions waiting for you</h3>
-          {questions.map((question) => (
+          <h2>Questions waiting for you</h2>
+          {ordered.map((question) => (
             <Question
               key={question.ticketId}
               question={question}
+              focused={question.ticketId === ticketId}
               busy={busy}
               onResolve={(action, answer) =>
                 run(
@@ -239,7 +252,7 @@ export function AnswersPanel() {
       )}
       {proposed.length > 0 && (
         <div className="answer-aliases">
-          <h3>Approve reused wording</h3>
+          <h2>Approve reused wording</h2>
           <ul>
             {proposed.map((alias) => (
               <li key={alias.id}>
@@ -286,7 +299,7 @@ export function AnswersPanel() {
           </ul>
         </div>
       )}
-      <h3>Saved answers</h3>
+      <h2>Saved answers</h2>
       {!answers.length ? (
         <p className="muted">No saved answers yet.</p>
       ) : (

@@ -1,5 +1,7 @@
 # P2 Lane D: outreach (issues 010, 011, 012)
 
+**P3 update:** the dashboard now uses per-user Settings connections, selectable Apollo/Hunter/manual contacts and Gmail OAuth. The env-based SMTP/Apollo setup below describes the original P2 boundary and legacy operator CLI. See [current account setup and runtime behavior](../p3.md).
+
 Lane D builds contact ranking, one-recipient review and delivery on fixtures. No test makes a live call. Apollo, Gmail SMTP and the Luna transport are injectable, and the in-memory fakes count every call.
 
 ## Layout

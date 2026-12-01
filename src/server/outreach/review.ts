@@ -39,6 +39,7 @@ export function personFromCandidate(row: any): ApolloPerson {
     headline: null,
     seniority: null,
     departments: [],
+    providerData: row.provider_data ?? {},
   };
 }
 
@@ -52,8 +53,15 @@ async function enrichSelected(
   const match = await deps.apollo.matchPerson(personFromCandidate(candidate));
   return (
     await deps.db.query(
-      'UPDATE outreach_candidates SET business_email=$3,email_status=$4,enriched_at=now() WHERE id=$1 AND applicant_id=$2 RETURNING *',
-      [candidate.id, applicantId, match.email, match.emailStatus],
+      'UPDATE outreach_candidates SET business_email=$3,email_status=$4,name=COALESCE($5,name),linkedin_url=COALESCE($6,linkedin_url),enriched_at=now() WHERE id=$1 AND applicant_id=$2 RETURNING *',
+      [
+        candidate.id,
+        applicantId,
+        match.email,
+        match.emailStatus,
+        match.name ?? null,
+        match.linkedinUrl ?? null,
+      ],
     )
   ).rows[0];
 }
@@ -353,7 +361,7 @@ export async function approveOutreach(
   } catch (error) {
     throw new HttpError(
       503,
-      `Apollo contact save failed: ${(error as Error).message}`,
+      `Contact save failed: ${(error as Error).message}`,
     );
   }
   const outcome = await deps.db.transaction(async (sql) => {

@@ -15,6 +15,8 @@ export interface ApolloPerson {
   headline: string | null;
   seniority: string | null;
   departments: string[];
+  /** Provider-specific replay data, kept server-side and scoped to the shortlist. */
+  providerData?: Record<string, unknown>;
 }
 export interface ApolloOrganization {
   name: string;
@@ -25,6 +27,8 @@ export interface ApolloMatch {
   email: string | null;
   /** Apollo email status, e.g. `verified`, `guessed`, `unavailable`. */
   emailStatus: string | null;
+  name?: string;
+  linkedinUrl?: string | null;
 }
 export interface SetupCheck {
   name: string;

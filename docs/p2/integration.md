@@ -1,5 +1,7 @@
 # P2 integration (lanes A–E on `p2-core`)
 
+**P3 update:** the deferred 007 handoffs described below are now wired by `src/server/applications/`, including field-session resume and the receipt-to-outreach boundary. User connections and provider selection live in Settings. See [current implementation and remaining launch checks](../p3.md).
+
 This file covers the cross-lane fixes made after the five P2 lanes were merged, and the policies they set. Contracts v1 is unchanged: no new event names, job statuses, pause causes, review outcomes or resolve actions. Tests are in `tests/integration.test.ts`, with additions to the report and outreach tests.
 
 ## Shared ticket primitive (`src/server/ledger.ts`, `src/server/ticket-hooks.ts`)

@@ -3,7 +3,7 @@
   margin-top: 32px;
   padding-top: 24px;
 }
-.answers h3 {
+.answers :is(h2, h3) {
   font-size: 19px;
   margin-top: 20px;
 }
@@ -52,7 +52,7 @@
   margin: 0;
 }
 .answer-meta .scope {
-  color: var(--green);
+  color: var(--ink);
   font-weight: 650;
 }
 .answer-meta .review {

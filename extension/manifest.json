@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Jobapply Capture",
-  "version": "0.1.0",
+  "name": "Jobapply",
+  "version": "0.2.0",
   "description": "Choose Yes or No on a posting and save it to your private job ledger.",
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": [

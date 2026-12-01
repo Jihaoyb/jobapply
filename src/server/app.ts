@@ -19,6 +19,7 @@ import {
   ticketFromRow,
   resolveTicket,
   resolutionInput,
+  appendEvent,
 } from './ledger.js';
 import { registerAnswerRoutes } from './answers/routes.js';
 import { registerReportRoutes } from './report/routes.js';
@@ -26,11 +27,15 @@ import { registerOutreachRoutes } from './outreach/routes.js';
 import { registerEligibilityRoutes } from './eligibility/routes.js';
 import { registerIdentityRoutes } from './identity/routes.js';
 import { eligibilityQueueGate } from './screening.js';
+import { registerIntegrationRoutes } from './integrations/routes.js';
+import { registerApplicationRoutes } from './applications/routes.js';
+import type { GoogleConfig } from './integrations/google.js';
 
 export interface AppConfig {
   origin: string;
   production: boolean;
   staticRoot?: string;
+  integrations?: GoogleConfig;
 }
 export async function createApp(db: Database, config: AppConfig) {
   // 150k posting chars can exceed 450 KB as UTF-8 JSON; leave headroom.
@@ -40,6 +45,9 @@ export async function createApp(db: Database, config: AppConfig) {
       ? {
           level: 'info',
           redact: ['req.headers.authorization', 'req.headers.cookie'],
+          serializers: {
+            req: (req) => ({ method: req.method, url: req.url?.split('?')[0] }),
+          },
         }
       : false,
   });
@@ -182,7 +190,7 @@ export async function createApp(db: Database, config: AppConfig) {
   app.get('/api/pairings', async (req) => {
     const owner = await dashboardOwner(req);
     const result = await db.query(
-      'SELECT id,label,created_at AS "createdAt",revoked_at AS "revokedAt" FROM pairing_tokens WHERE applicant_id=$1 ORDER BY created_at DESC',
+      'SELECT id,label,worker_enabled AS "workerEnabled",created_at AS "createdAt",revoked_at AS "revokedAt" FROM pairing_tokens WHERE applicant_id=$1 ORDER BY created_at DESC',
       [owner],
     );
     return { pairings: result.rows };
@@ -214,6 +222,32 @@ export async function createApp(db: Database, config: AppConfig) {
     );
     if (!result.rows.length) throw new HttpError(404, 'Pairing not found');
     return { revoked: true };
+  });
+  app.patch('/api/pairings/:id', async (req) => {
+    const owner = await dashboardOwner(req, true),
+      pairingId = id.parse((req.params as { id: string }).id);
+    const { workerEnabled } = z
+      .object({ workerEnabled: z.boolean() })
+      .parse(req.body);
+    const changed = await db.query(
+      'UPDATE pairing_tokens SET worker_enabled=$3 WHERE applicant_id=$1 AND id=$2 AND revoked_at IS NULL RETURNING id',
+      [owner, pairingId, workerEnabled],
+    );
+    if (!changed.rows.length)
+      throw new HttpError(404, 'Active pairing not found');
+    if (
+      workerEnabled &&
+      !(
+        await db.query(
+          "SELECT 1 FROM ledger_events WHERE applicant_id=$1 AND name='adapter.available' AND payload->>'host'='greenhouse'",
+          [owner],
+        )
+      ).rows.length
+    )
+      await appendEvent(db, owner, null, 'adapter.available', {
+        host: 'greenhouse',
+      });
+    return { saved: true };
   });
   app.get('/api/jobs', async (req) => {
     const owner = await dashboardOwner(req);
@@ -277,6 +311,17 @@ export async function createApp(db: Database, config: AppConfig) {
   await registerAnswerRoutes(app, db, { dashboardOwner });
   await registerReportRoutes(app, db, dashboardOwner);
   await registerOutreachRoutes(app, db, dashboardOwner, config);
+  await registerIntegrationRoutes(app, db, dashboardOwner, {
+    origin: config.origin,
+    production: config.production,
+    ...config.integrations,
+  });
+  await registerApplicationRoutes(
+    app,
+    db,
+    { dashboardOwner, extensionOwner },
+    config.integrations,
+  );
   // The extension credential intentionally has no access to ledger read/admin APIs.
   await registerIdentityRoutes(app, db, { dashboardOwner });
   if (config.staticRoot) {

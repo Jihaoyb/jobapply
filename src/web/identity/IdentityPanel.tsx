@@ -22,15 +22,19 @@ interface ImportResult {
   summary: Record<string, number>;
 }
 
-function useAction(refresh: () => Promise<void>) {
+function useAction(
+  refresh: () => Promise<void>,
+  onChanged?: () => Promise<void>,
+) {
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, notify = true) {
     setBusy(true);
     setError('');
     try {
       await fn();
       await refresh();
+      if (notify) await onChanged?.();
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -45,18 +49,29 @@ const post = (path: string, body: unknown, method = 'POST') =>
 function IdentityTickets({
   tickets,
   action,
+  ticketId,
 }: {
   tickets: IdentityTicket[];
+  ticketId?: string;
   action: ReturnType<typeof useAction>;
 }) {
   if (!tickets.length) return null;
   const resolve = (ticketId: string, body: unknown) =>
     action.run(() => post(`/api/identity/tickets/${ticketId}/resolve`, body));
+  const ordered = ticketId
+    ? [
+        ...tickets.filter((ticket) => ticket.ticketId === ticketId),
+        ...tickets.filter((ticket) => ticket.ticketId !== ticketId),
+      ]
+    : tickets;
   return (
     <div className="identity-block">
-      <h3>Employer questions</h3>
-      {tickets.map((ticket) => (
-        <article key={ticket.ticketId} className="identity-ticket">
+      <h2>Employer questions</h2>
+      {ordered.map((ticket) => (
+        <article
+          key={ticket.ticketId}
+          className={`identity-ticket${ticket.ticketId === ticketId ? ' focused-ticket' : ''}`}
+        >
           <p>
             <strong>{ticket.employerName}</strong>
             {ticket.keys.length > 0 && (
@@ -144,7 +159,7 @@ function ImportHistory({ onImported }: { onImported: () => Promise<void> }) {
   }
   return (
     <div className="identity-block">
-      <h3>Import confirmed history</h3>
+      <h2>Import confirmed history</h2>
       <p className="muted">
         CSV header <code>employer,title,date,source URL</code>; dates are ISO
         local dates (Los Angeles), e.g. 2026-08-09. Re-importing is safe.
@@ -190,7 +205,7 @@ function Queue({
   if (!items.length) return null;
   return (
     <div className="identity-block">
-      <h3>Queue and holds</h3>
+      <h2>Queue and holds</h2>
       <ul className="identity-list">
         {items.map((item) => (
           <li key={item.jobId}>
@@ -237,7 +252,7 @@ function Employer({
     [domain, setDomain] = useState(employer.domain ?? '');
   return (
     <li>
-      <h4>{employer.name}</h4>
+      <h3>{employer.name}</h3>
       <p className="muted">
         {employer.cap.count}/{employer.cap.limit} confirmed since{' '}
         {employer.cap.windowStart} (exclusive)
@@ -330,7 +345,10 @@ function Employer({
 }
 
 /** Lane A dashboard: employer identity, import, queue holds and cap settings. */
-export function IdentityPanel() {
+export function IdentityPanel({
+  ticketId,
+  onChanged,
+}: { ticketId?: string; onChanged?: () => Promise<void> } = {}) {
   const [employers, setEmployers] = useState<EmployerView[]>([]),
     [suggestions, setSuggestions] = useState<MergeSuggestionView[]>([]),
     [tickets, setTickets] = useState<IdentityTicket[]>([]),
@@ -353,18 +371,18 @@ export function IdentityPanel() {
     setQueue(items.items);
     setCap(settings);
   }
-  const action = useAction(refresh);
+  const action = useAction(refresh, onChanged);
   useEffect(() => {
-    void action.run(async () => undefined);
+    void action.run(async () => undefined, false);
   }, []);
   return (
     <section className="identity">
-      <h2>Employers and cap</h2>
+      <h1>Employers and cap</h1>
       {action.error && <p role="alert">{action.error}</p>}
-      <IdentityTickets tickets={tickets} action={action} />
+      <IdentityTickets tickets={tickets} action={action} ticketId={ticketId} />
       {suggestions.length > 0 && (
         <div className="identity-block">
-          <h3>Possible duplicates</h3>
+          <h2>Possible duplicates</h2>
           {suggestions.map((suggestion) => (
             <p key={suggestion.employerIds.join()} className="identity-inline">
               {suggestion.names[1]} ↔ {suggestion.names[0]}{' '}
@@ -402,9 +420,14 @@ export function IdentityPanel() {
         </div>
       )}
       <Queue items={queue} action={action} />
-      <ImportHistory onImported={refresh} />
+      <ImportHistory
+        onImported={async () => {
+          await refresh();
+          await onChanged?.();
+        }}
+      />
       <div className="identity-block">
-        <h3>Cap</h3>
+        <h2>Cap</h2>
         <form
           className="identity-inline"
           onSubmit={(event) => {
@@ -445,7 +468,7 @@ export function IdentityPanel() {
       </div>
       {employers.length > 0 && (
         <div className="identity-block">
-          <h3>Employers</h3>
+          <h2>Employers</h2>
           <ul className="identity-list">
             {employers.map((employer) => (
               <Employer

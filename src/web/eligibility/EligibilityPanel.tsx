@@ -52,7 +52,7 @@ export function EligibilityPanel({
   }
   return (
     <section className="eligibility">
-      <h2>Eligibility</h2>
+      <h1>Eligibility</h1>
       {gate && !gate.ok && (
         <p className="notice">
           Sol is gated until the eligibility replay is re-run: {gate.reason}
@@ -65,9 +65,9 @@ export function EligibilityPanel({
         <ul className="eligibility-list">
           {decisions.map((item) => (
             <li key={item.decisionId}>
-              <h3>
+              <h2>
                 {item.title} <span className="muted">· {item.employer}</span>
-              </h3>
+              </h2>
               <p>
                 <span className={`eligibility-badge ${item.decision}`}>
                   {decisionLabel[item.decision]}

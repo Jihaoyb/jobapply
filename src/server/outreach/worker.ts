@@ -207,7 +207,7 @@ async function runLocked(
       'domain',
       {
         question: proposals.length
-          ? `Confirm ${employer.name}'s company domain before contact lookup. Proposed: ${proposals.join(', ')} (${observed ? 'employer link in the posting' : 'Apollo organization match'}).`
+          ? `Confirm ${employer.name}'s company domain before contact lookup. Proposed: ${proposals.join(', ')} (${observed ? 'employer link in the posting' : 'contact provider organization match'}).`
           : `No company domain is known for ${employer.name}. Enter it to start contact lookup.`,
         choices: [...proposals, 'Enter another domain'],
         employer: job.employer,
@@ -294,8 +294,15 @@ async function runLocked(
   const shortlistId = randomUUID();
   const inserted = await deps.db.transaction(async (sql) => {
     const result = await sql.query(
-      'INSERT INTO outreach_shortlists (id,applicant_id,job_id,domain,candidates_sent) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (applicant_id,job_id) DO NOTHING RETURNING id',
-      [shortlistId, applicantId, jobId, domain, candidates.length],
+      'INSERT INTO outreach_shortlists (id,applicant_id,job_id,domain,candidates_sent,provider) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (applicant_id,job_id) DO NOTHING RETURNING id',
+      [
+        shortlistId,
+        applicantId,
+        jobId,
+        domain,
+        candidates.length,
+        deps.contactProviderId ?? 'apollo',
+      ],
     );
     if (!result.rows.length) return false;
     for (const [index, rec] of recommendations.entries()) {
@@ -304,14 +311,19 @@ async function runLocked(
           `SELECT j.title, j.employer FROM outreach_reviews r
            JOIN outreach_candidates c ON c.id=r.candidate_id AND c.applicant_id=r.applicant_id
            JOIN jobs j ON j.id=r.job_id AND j.applicant_id=r.applicant_id
-           WHERE r.applicant_id=$1 AND r.status='approved' AND r.job_id<>$2 AND c.apollo_person_id=$3
+           WHERE r.applicant_id=$1 AND r.status='approved' AND r.job_id<>$2 AND c.apollo_person_id=$3 AND c.provider=$4
            ORDER BY r.approved_at DESC LIMIT 1`,
-          [applicantId, jobId, rec.person.id],
+          [
+            applicantId,
+            jobId,
+            rec.person.id,
+            deps.contactProviderId ?? 'apollo',
+          ],
         )
       ).rows[0];
       await sql.query(
-        `INSERT INTO outreach_candidates (id,applicant_id,shortlist_id,rank,apollo_person_id,name,title,organization,linkedin_url,score,reason,evidence,prior_contact,prior_contact_detail)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        `INSERT INTO outreach_candidates (id,applicant_id,shortlist_id,rank,apollo_person_id,name,title,organization,linkedin_url,score,reason,evidence,prior_contact,prior_contact_detail,provider,provider_data)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [
           randomUUID(),
           applicantId,
@@ -327,6 +339,8 @@ async function runLocked(
           rec.evidence,
           Boolean(prior),
           prior ? `Contacted for ${prior.title} at ${prior.employer}` : null,
+          deps.contactProviderId ?? 'apollo',
+          JSON.stringify(rec.person.providerData ?? {}),
         ],
       );
     }
@@ -386,7 +400,10 @@ export async function handleOutreachEvent(
 }
 
 /** Polling fallback: wakes confirmed jobs that have a confirmation event but no outreach yet. */
-export async function sweepOutreach(deps: OutreachDeps) {
+export async function sweepOutreach(
+  deps: OutreachDeps,
+  forOwner?: (owner: string, jobId: string) => Promise<OutreachDeps>,
+) {
   const rows = (
     await deps.db.query(
       `SELECT DISTINCT e.applicant_id, e.job_id FROM ledger_events e
@@ -403,6 +420,12 @@ export async function sweepOutreach(deps: OutreachDeps) {
   ).rows;
   const results = [];
   for (const row of rows)
-    results.push(await runOutreachWorker(deps, row.applicant_id, row.job_id));
+    results.push(
+      await runOutreachWorker(
+        forOwner ? await forOwner(row.applicant_id, row.job_id) : deps,
+        row.applicant_id,
+        row.job_id,
+      ),
+    );
   return results;
 }

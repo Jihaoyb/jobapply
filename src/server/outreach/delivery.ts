@@ -81,7 +81,9 @@ export async function deliverEmail(
       deps,
       applicantId,
       job,
-      new Error('Gmail SMTP is not configured'),
+      new Error(
+        'Gmail is not configured. Connect Gmail in Settings before sending outreach',
+      ),
       'Email delivery',
     );
     return deliveryRow(deps, applicantId, jobId);

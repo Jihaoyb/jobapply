@@ -155,9 +155,11 @@ test('a careers page embedding an ATS board links the domain and slug automatica
   }
 });
 
-test('a careers link conflicting with established mappings pauses for review; merging combines histories', async () => {
-  const f = await fixture();
+test('a careers link conflicting with established mappings pauses for review; merging combines histories', async (t) => {
   const now = new Date('2026-11-08T20:00:00Z');
+  // HTTP cap views use the wall clock; keep the fixture's historical rows in its intended window.
+  t.mock.timers.enable({ apis: ['Date'], now: now.getTime() });
+  const f = await fixture();
   try {
     const x = await capture(f.db, f.alice, {
       employer: 'Vandelay Industries',

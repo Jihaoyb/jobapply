@@ -26,6 +26,8 @@ import {
   skipOutreach,
 } from './review.js';
 import { runOutreachWorker, sweepOutreach } from './worker.js';
+import { configuredUserOutreachDeps } from '../integrations/runtime.js';
+import type { GoogleConfig } from '../integrations/google.js';
 
 type Owner = (req: FastifyRequest, mutation?: boolean) => Promise<string>;
 
@@ -228,10 +230,18 @@ export async function registerOutreachRoutes(
   app: FastifyInstance,
   db: Database,
   owner: Owner,
-  config: { production: boolean; outreach?: OutreachDeps },
+  config: {
+    production: boolean;
+    outreach?: OutreachDeps;
+    integrations?: GoogleConfig;
+  },
 ) {
   // Tests inject fakes through config.outreach; production reads server env only.
-  const deps: OutreachDeps = config.outreach ?? configuredOutreachDeps(db);
+  const baseDeps: OutreachDeps = config.outreach ?? configuredOutreachDeps(db);
+  const forOwner = (applicantId: string, jobId?: string) =>
+    config.outreach
+      ? Promise.resolve(config.outreach)
+      : configuredUserOutreachDeps(db, applicantId, jobId, config.integrations);
   const jobParam = (req: FastifyRequest) =>
     id.parse((req.params as { jobId: string }).jobId);
   async function ownedJob(req: FastifyRequest) {
@@ -242,11 +252,12 @@ export async function registerOutreachRoutes(
       [jobId, applicantId],
     );
     if (!found.rows.length) throw new HttpError(404, 'Job not found');
-    return { applicantId, jobId };
+    return { applicantId, jobId, deps: await forOwner(applicantId, jobId) };
   }
   app.get('/api/outreach', async (req) => outreachView(db, await owner(req)));
   app.post('/api/outreach/setup/verify', async (req) => {
-    await owner(req, true);
+    const applicantId = await owner(req, true);
+    const deps = await forOwner(applicantId);
     const [apollo, smtp] = await Promise.all([
       deps.apollo.verify(),
       deps.smtp.verify(),
@@ -261,39 +272,39 @@ export async function registerOutreachRoutes(
     };
   });
   app.post('/api/outreach/jobs/:jobId/run', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     return { result: await runOutreachWorker(deps, applicantId, jobId) };
   });
   app.post('/api/outreach/jobs/:jobId/domain', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     const { domain } = z
       .object({ domain: z.string().trim().min(3).max(253) })
       .parse(req.body);
     return { result: await confirmDomain(deps, applicantId, jobId, domain) };
   });
   app.post('/api/outreach/jobs/:jobId/retry', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     await retryOutreach(deps, applicantId, jobId);
     return { retried: true };
   });
   app.post('/api/outreach/jobs/:jobId/recipient', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     const { candidateId } = z.object({ candidateId: id }).parse(req.body);
     await changeRecipient(deps, applicantId, jobId, candidateId);
     return { changed: true };
   });
   app.post('/api/outreach/jobs/:jobId/redraft', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     await refreshDrafts(deps, applicantId, jobId);
     return { refreshed: true };
   });
   app.put('/api/outreach/jobs/:jobId/drafts', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     await editDrafts(deps, applicantId, jobId, editInput.parse(req.body));
     return { saved: true };
   });
   app.post('/api/outreach/jobs/:jobId/approve', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     const { version } = z
       .object({ version: z.number().int().positive() })
       .parse(req.body);
@@ -305,17 +316,17 @@ export async function registerOutreachRoutes(
     };
   });
   app.post('/api/outreach/jobs/:jobId/skip', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     return skipOutreach(deps, applicantId, jobId);
   });
   app.post('/api/outreach/jobs/:jobId/reconcile', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     const { sent } = z.object({ sent: z.boolean() }).parse(req.body);
     const delivery = await reconcileEmail(deps, applicantId, jobId, sent);
     return { deliveryStatus: delivery?.status ?? null };
   });
   app.post('/api/outreach/jobs/:jobId/linkedin', async (req) => {
-    const { applicantId, jobId } = await ownedJob(req);
+    const { applicantId, jobId, deps } = await ownedJob(req);
     return recordLinkedin(deps, applicantId, jobId);
   });
   if (config.production) {
@@ -325,10 +336,10 @@ export async function registerOutreachRoutes(
       if (busy) return;
       busy = true;
       try {
-        await recoverInterruptedSends(deps);
-        await sweepOutreach(deps);
+        await recoverInterruptedSends(baseDeps);
+        await sweepOutreach(baseDeps, forOwner);
       } catch (error) {
-        deps.log('sweep failed', { reason: (error as Error).message });
+        baseDeps.log('sweep failed', { reason: (error as Error).message });
       } finally {
         busy = false;
       }

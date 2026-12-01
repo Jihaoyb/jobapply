@@ -3,6 +3,31 @@ const form = document.querySelector('#capture-form');
 const status = document.querySelector('#status');
 const panel = document.querySelector('#pairing-panel');
 let draftKey, clientCaptureId;
+for (const action of ['worker-next', 'worker-prepare', 'worker-submit'])
+  document.getElementById(action).onclick = async () => {
+    try {
+      const granted = await chrome.permissions.request({
+        origins: [
+          'https://boards.greenhouse.io/*',
+          'https://job-boards.greenhouse.io/*',
+        ],
+      });
+      if (!granted)
+        throw new Error('Greenhouse permission is needed to run applications');
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (!tab?.id) throw new Error('Open an application tab');
+      setBusy(true);
+      const result = await send({ action, tabId: tab.id });
+      setStatus(result.message);
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 function setStatus(message) {
   status.textContent = message;
 }
@@ -45,6 +70,7 @@ document.querySelector('#pair-form').onsubmit = async (event) => {
 document.querySelector('#forget').onclick = async () => {
   const { pairing } = await chrome.storage.local.get('pairing');
   await chrome.storage.local.remove('pairing');
+  await chrome.storage.session.remove('applicationWorker');
   if (pairing)
     await chrome.permissions.remove({ origins: [`${pairing.serverUrl}/*`] });
   setStatus('Local pairing removed. Revoke its token in the dashboard too.');

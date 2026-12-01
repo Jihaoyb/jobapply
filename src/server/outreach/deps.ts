@@ -18,6 +18,7 @@ import { gmailSmtp, type SmtpSender } from './smtp.js';
 export type ModelCall = <T>(request: ModelRequest<T>) => Promise<T>;
 export interface OutreachDeps {
   db: Database;
+  contactProviderId?: 'manual' | 'apollo' | 'hunter';
   apollo: ApolloClient;
   smtp: SmtpSender;
   /** Must be the single wrapper from src/server/model.ts (fakes inject its transport). */
