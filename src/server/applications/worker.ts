@@ -157,7 +157,12 @@ export async function nextApplication(
   }
   await screenQueuedJob(db, owner, next.job.id, eligibility);
   const job = await ownedJob(db, owner, next.job.id);
-  if (job.status !== 'ready') return { job: null, paused: true };
+  if (job.status !== 'ready')
+    return {
+      job: null,
+      paused: true,
+      excluded: job.status === 'eligibility_excluded',
+    };
   await db.query(
     `INSERT INTO application_runs(job_id,applicant_id) VALUES($1,$2) ON CONFLICT DO NOTHING`,
     [job.id, owner],

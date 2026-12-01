@@ -49,9 +49,11 @@ export async function runApplicationAction(action, tabId) {
       worker = { workerId: worker.workerId };
       await persist();
       return {
-        message: result.paused
-          ? 'A job needs dashboard review. Open the next application to continue.'
-          : 'No application is ready. Resolve dashboard tickets, then try again.',
+        message: result.excluded
+          ? 'This job was excluded by eligibility screening. Check its reason in the dashboard, or choose Open next application to try another job.'
+          : result.paused
+            ? 'This job is paused. Resolve its dashboard ticket, then choose Open next application to retry.'
+            : 'No application is ready. Check the dashboard queue and resolve any open tickets, then try again.',
       };
     }
     worker = {
