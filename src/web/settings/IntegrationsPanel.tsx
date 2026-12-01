@@ -152,8 +152,8 @@ export function IntegrationsPanel() {
           <h3>Google sign-in</h3>
           <p>{state.googleSignIn ?? 'Not linked'}</p>
           <p className="muted">
-            Link a Google account to sign in to this ledger. Your password
-            remains available.
+            Link a Google account to sign in to this ledger. You can also set a
+            password through Forgot password on the sign-in screen.
           </p>
           <div className="settings-actions">
             <button

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Database } from '../db.js';
+import type { Database, Sql } from '../db.js';
 import { hashToken, opaqueToken } from '../auth.js';
 import { HttpError } from '../ledger.js';
 import { id } from '../../shared/contracts.js';
@@ -20,10 +20,13 @@ import {
   type GoogleConfig,
 } from './google.js';
 import { configuredUserOutreachDeps } from './runtime.js';
+import { googleAccount } from '../accounts/google.js';
+import { issueSession } from '../accounts/session.js';
 
 export interface IntegrationConfig extends GoogleConfig {
   origin: string;
   production: boolean;
+  emailAvailable?: () => boolean;
 }
 type Owner = (req: FastifyRequest, mutation?: boolean) => Promise<string>;
 export async function registerIntegrationRoutes(
@@ -39,13 +42,10 @@ export async function registerIntegrationRoutes(
     !!config.clientSecret &&
     encryptionReady(config.encryptionKey);
   const sessionName = config.production ? '__Host-jobapply' : 'jobapply';
-  const sessionOptions = {
-    httpOnly: true,
-    secure: config.production,
-    sameSite: 'strict' as const,
-    path: '/',
-  };
-  app.get('/api/auth/providers', async () => ({ google: ready() }));
+  app.get('/api/auth/providers', async () => ({
+    google: ready(),
+    email: config.emailAvailable?.() ?? false,
+  }));
   app.get('/api/integrations', async (req) => {
     const applicantId = await owner(req);
     const [settings, connections, identities] = await Promise.all([
@@ -213,13 +213,26 @@ export async function registerIntegrationRoutes(
   });
   app.delete('/api/integrations/google-sign-in', async (req) => {
     const applicantId = await owner(req, true);
-    await db.query('DELETE FROM google_identities WHERE applicant_id=$1', [
-      applicantId,
-    ]);
-    await db.query(
-      "DELETE FROM oauth_attempts WHERE applicant_id=$1 AND purpose='link'",
-      [applicantId],
-    );
+    await db.transaction(async (sql) => {
+      const account = (
+        await sql.query(
+          'SELECT password_hash FROM applicants WHERE id=$1 FOR UPDATE',
+          [applicantId],
+        )
+      ).rows[0];
+      if (!account?.password_hash)
+        throw new HttpError(
+          409,
+          'Set a password with Forgot password before disconnecting Google sign-in.',
+        );
+      await sql.query('DELETE FROM google_identities WHERE applicant_id=$1', [
+        applicantId,
+      ]);
+      await sql.query(
+        "DELETE FROM oauth_attempts WHERE applicant_id=$1 AND purpose='link'",
+        [applicantId],
+      );
+    });
     return { disconnected: true };
   });
   const manualInput = z.object({
@@ -330,6 +343,23 @@ export async function registerIntegrationRoutes(
       { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
       async (req, reply) => start(req, reply, purpose),
     );
+  async function lockConnectionOwner(
+    sql: Sql,
+    attempt: { applicant_id: string; session_hash: string },
+  ) {
+    await sql.query('SELECT id FROM applicants WHERE id=$1 FOR UPDATE', [
+      attempt.applicant_id,
+    ]);
+    if (
+      !(
+        await sql.query(
+          'SELECT 1 FROM sessions WHERE token_hash=$1 AND applicant_id=$2 AND expires_at>now()',
+          [attempt.session_hash, attempt.applicant_id],
+        )
+      ).rows.length
+    )
+      throw new HttpError(401, 'Sign in again before connecting an account');
+  }
   app.get(
     '/api/oauth/google/callback',
     { logLevel: 'silent' },
@@ -349,7 +379,13 @@ export async function registerIntegrationRoutes(
           'This connection attempt belongs to another browser or has expired',
         );
       const attempt = (
-        await db.query(
+        await db.query<{
+          applicant_id: string;
+          session_hash: string;
+          purpose: 'login' | 'link' | 'gmail';
+          verifier: string;
+          nonce: string;
+        }>(
           'DELETE FROM oauth_attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING *',
           [hashToken(query.state), hashToken(browser)],
         )
@@ -417,19 +453,22 @@ export async function registerIntegrationRoutes(
             400,
             'Google did not grant offline access; reconnect and grant sending permission',
           );
-        await saveConnection(
-          db,
-          attempt.applicant_id,
-          'gmail',
-          identity.email,
-          {
-            accessToken: tokens.access_token,
-            refreshToken,
-            expiresAt: Date.now() + tokens.expires_in * 1000,
-            subject: identity.subject,
-          },
-          config.encryptionKey,
-        );
+        await db.transaction(async (sql) => {
+          await lockConnectionOwner(sql, attempt);
+          await saveConnection(
+            sql,
+            attempt.applicant_id,
+            'gmail',
+            identity.email,
+            {
+              accessToken: tokens.access_token,
+              refreshToken,
+              expiresAt: Date.now() + tokens.expires_in * 1000,
+              subject: identity.subject,
+            },
+            config.encryptionKey,
+          );
+        });
       } else if (attempt.purpose === 'link') {
         const existing = (
           await db.query(
@@ -443,9 +482,7 @@ export async function registerIntegrationRoutes(
             'This Google account is already linked to another ledger',
           );
         await db.transaction(async (sql) => {
-          await sql.query('SELECT id FROM applicants WHERE id=$1 FOR UPDATE', [
-            attempt.applicant_id,
-          ]);
+          await lockConnectionOwner(sql, attempt);
           await sql.query(
             'DELETE FROM google_identities WHERE applicant_id=$1',
             [attempt.applicant_id],
@@ -456,31 +493,12 @@ export async function registerIntegrationRoutes(
           );
         });
       } else {
-        const linked = (
-          await db.query(
-            'SELECT applicant_id FROM google_identities WHERE subject=$1',
-            [identity.subject],
-          )
-        ).rows[0];
-        if (!linked)
+        const applicantId = await googleAccount(db, identity);
+        if (!applicantId)
           return reply.redirect(
             `${config.origin}/?connection=link-required#queue`,
           );
-        const session = opaqueToken();
-        await db.transaction(async (sql) => {
-          if (req.cookies[sessionName])
-            await sql.query('DELETE FROM sessions WHERE token_hash=$1', [
-              hashToken(req.cookies[sessionName]!),
-            ]);
-          await sql.query(
-            `INSERT INTO sessions(token_hash,applicant_id,expires_at) VALUES($1,$2,now()+interval '7 days')`,
-            [hashToken(session), linked.applicant_id],
-          );
-        });
-        reply.setCookie(sessionName, session, {
-          ...sessionOptions,
-          maxAge: 7 * 86400,
-        });
+        await issueSession(db, req, reply, applicantId, config.production);
       }
       return reply.redirect(`${config.origin}/?connection=connected${target}`);
     },

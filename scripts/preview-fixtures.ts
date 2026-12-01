@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { localDatabase } from './local-db.js';
 import { migrate } from '../src/server/db.js';
 import { createApp } from '../src/server/app.js';
+import type { AccountEmail } from '../src/server/accounts/email.js';
 import { hashPassword } from '../src/server/auth.js';
 import { captureJob } from '../src/server/ledger.js';
 import {
@@ -58,10 +59,19 @@ await prepareApplication(db, owner, job.id, {
     },
   ],
 });
+const accountEmails: AccountEmail[] = [];
 const app = await createApp(db, {
   origin,
   production: false,
   staticRoot: resolve('dist/web'),
+  accounts: {
+    mailer: {
+      configured: true,
+      async send(email) {
+        accountEmails.push(email);
+      },
+    },
+  },
   integrations: {
     clientId: 'preview-google-client',
     clientSecret: 'preview-google-secret',
@@ -76,6 +86,12 @@ const app = await createApp(db, {
     }) as typeof fetch,
   },
 });
+// Synthetic mailbox exists only in this loopback-only fixture script, never in production.
+app.get('/__fixtures/account-emails', async (req) => ({
+  messages: accountEmails.filter(
+    (m) => m.to === (req.query as { email?: string }).email,
+  ),
+}));
 await app.listen({ host: '127.0.0.1', port: 3048 });
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, async () => {

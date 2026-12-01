@@ -8,7 +8,7 @@ import type { Database } from './db.js';
 import {
   hashToken,
   opaqueToken,
-  verifyPassword,
+  verifyPasswordAsync,
   hashPassword,
 } from './auth.js';
 import { captureInput, id } from '../shared/contracts.js';
@@ -30,12 +30,16 @@ import { eligibilityQueueGate } from './screening.js';
 import { registerIntegrationRoutes } from './integrations/routes.js';
 import { registerApplicationRoutes } from './applications/routes.js';
 import type { GoogleConfig } from './integrations/google.js';
+import type { AccountConfig } from './accounts/email.js';
+import { createAccountService } from './accounts/service.js';
+import { registerAccountRoutes } from './accounts/routes.js';
 
 export interface AppConfig {
   origin: string;
   production: boolean;
   staticRoot?: string;
   integrations?: GoogleConfig;
+  accounts?: AccountConfig;
 }
 export async function createApp(db: Database, config: AppConfig) {
   // 150k posting chars can exceed 450 KB as UTF-8 JSON; leave headroom.
@@ -54,6 +58,11 @@ export async function createApp(db: Database, config: AppConfig) {
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   const dummyPassword = hashPassword(opaqueToken());
+  const accounts = createAccountService(db, config.origin, {
+    encryptionKey: config.integrations?.encryptionKey,
+    ...config.accounts,
+  });
+  await registerAccountRoutes(app, db, accounts, config);
   const cookieName = config.production ? '__Host-jobapply' : 'jobapply';
   const cookieOptions = {
     httpOnly: true,
@@ -151,13 +160,22 @@ export async function createApp(db: Database, config: AppConfig) {
           [input.email.toLowerCase()],
         )
       ).rows[0];
-      const valid = verifyPassword(
+      const valid = await verifyPasswordAsync(
         input.password,
         row?.password_hash ?? dummyPassword,
       );
       if (!valid || !row) throw new HttpError(401, 'Invalid email or password');
       const token = opaqueToken();
       await db.transaction(async (sql) => {
+        // A reset can finish while scrypt is running; never mint a session from an old hash.
+        const current = (
+          await sql.query(
+            'SELECT password_hash FROM applicants WHERE id=$1 FOR UPDATE',
+            [row.id],
+          )
+        ).rows[0];
+        if (current?.password_hash !== row.password_hash)
+          throw new HttpError(401, 'Invalid email or password');
         await sql.query('DELETE FROM sessions WHERE expires_at<=now()');
         // Rotate an existing browser session instead of leaving it active.
         if (req.cookies[cookieName])
@@ -315,6 +333,7 @@ export async function createApp(db: Database, config: AppConfig) {
     origin: config.origin,
     production: config.production,
     ...config.integrations,
+    emailAvailable: () => accounts.available,
   });
   await registerApplicationRoutes(
     app,

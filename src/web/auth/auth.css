@@ -1,0 +1,65 @@
+.auth-panel {
+  max-width: 480px;
+}
+.auth-panel h1 {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+.auth-panel p {
+  line-height: 1.55;
+}
+.auth-panel label {
+  display: grid;
+  gap: 5px;
+}
+.auth-panel input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.auth-panel form button {
+  margin-top: 4px;
+}
+.auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 28px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #5c5c5c;
+  margin: 24px 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.auth-divider:before,
+.auth-divider:after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid #e4e4e4;
+}
+.google-signin {
+  width: 100%;
+}
+.auth-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.auth-notice {
+  border-left: 2px solid #c2410c;
+  padding-left: 16px;
+  margin-top: 24px;
+}
+@media (max-width: 480px) {
+  .auth-panel {
+    margin-top: 40px;
+  }
+  .auth-links {
+    gap: 14px;
+  }
+}

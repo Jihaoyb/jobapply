@@ -1,4 +1,4 @@
-import type { Database } from '../db.js';
+import type { Database, Sql } from '../db.js';
 import { seal, unseal } from './secrets.js';
 export type ContactProviderId = 'manual' | 'apollo' | 'hunter';
 export type ConnectionProvider = 'gmail' | 'apollo' | 'hunter';
@@ -23,7 +23,7 @@ export async function connection<T>(
     : null;
 }
 export async function saveConnection(
-  db: Database,
+  db: Sql,
   owner: string,
   provider: ConnectionProvider,
   label: string,

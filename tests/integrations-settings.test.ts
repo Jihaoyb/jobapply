@@ -52,7 +52,10 @@ function token(nonce: string, overrides: Record<string, unknown> = {}) {
     ).toString('base64url');
   return `${head}.${body}.${sign('RSA-SHA256', Buffer.from(`${head}.${body}`), privateKey).toString('base64url')}`;
 }
-async function setup() {
+async function setup(
+  googleEmail = 'alice@gmail.com',
+  beforeExchange?: () => Promise<void>,
+) {
   let nonce = '',
     sends = 0,
     refreshes = 0,
@@ -69,12 +72,13 @@ async function setup() {
     if (u === 'https://oauth2.googleapis.com/token') {
       const params = new URLSearchParams(String(options?.body));
       if (params.get('grant_type') === 'refresh_token') refreshes++;
+      else await beforeExchange?.();
       return Response.json({
         access_token: 'access-token-private',
         expires_in: 3600,
         refresh_token: 'refresh-token-private',
         scope: `openid email ${GMAIL_SEND}`,
-        id_token: token(nonce),
+        id_token: token(nonce, { email: googleEmail }),
       });
     }
     if (u === 'https://oauth2.googleapis.com/revoke')
@@ -296,8 +300,8 @@ test('Gmail consent is browser-bound, single-use, encrypted, send-only and revoc
   }
 });
 
-test('Google sign-in requires explicit linking and verifies identity rather than merging by email', async () => {
-  const f = await setup();
+test('Google sign-in requires explicit linking for existing emails and verifies identity rather than merging by email', async () => {
+  const f = await setup('alice@example.com');
   try {
     const unlinked = await f.start('login');
     assert.match(
@@ -568,5 +572,89 @@ test('a refresh finishing after Gmail disconnect cannot restore the account', as
     assert.equal(await connection(f.db, f.alice, 'gmail', encryptionKey), null);
   } finally {
     await f.close();
+  }
+});
+
+test('first Google sign-in creates a verified account; later logins reuse it and cannot unlink the only login method', async () => {
+  const f = await setup();
+  try {
+    const created = await f.callback(await f.start('login'));
+    assert.equal(created.statusCode, 302);
+    assert.doesNotMatch(created.headers.location!, /link-required/);
+    const account = (
+      await f.db.query("SELECT * FROM applicants WHERE email='alice@gmail.com'")
+    ).rows[0];
+    assert.ok(account.email_verified_at);
+    assert.equal(account.password_hash, null);
+    assert.notEqual(account.id, f.alice);
+    const session = created.cookies.find((c) => c.name === 'jobapply')!,
+      cookie = `jobapply=${session.value}`;
+    const repeated = await f.callback(await f.start('login'));
+    assert.equal(repeated.statusCode, 302);
+    assert.equal(
+      (
+        await f.db.query(
+          "SELECT count(*)::int AS n FROM applicants WHERE email='alice@gmail.com'",
+        )
+      ).rows[0].n,
+      1,
+    );
+    const unlink = await f.app.inject({
+      method: 'DELETE',
+      url: '/api/integrations/google-sign-in',
+      headers: { cookie, origin },
+    });
+    assert.equal(unlink.statusCode, 409);
+    assert.match(unlink.json().error, /Set a password/);
+    assert.equal(
+      (await f.app.inject({ url: '/api/me', headers: { cookie } })).json()
+        .applicantId,
+      account.id,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test('an OAuth exchange finishing after session revocation cannot connect Gmail or Google sign-in', async () => {
+  for (const purpose of ['gmail', 'link'] as const) {
+    let release!: () => void, began!: () => void;
+    const gate = new Promise<void>((r) => (release = r)),
+      started = new Promise<void>((r) => (began = r));
+    const f = await setup('alice@gmail.com', async () => {
+      began();
+      await gate;
+    });
+    try {
+      const attempt = await f.start(purpose),
+        callback = f.callback(attempt);
+      // Fastify inject starts when awaited/then is attached.
+      const result = Promise.resolve(callback);
+      await started;
+      await f.db.query('DELETE FROM sessions WHERE applicant_id=$1', [f.alice]);
+      release();
+      assert.equal((await result).statusCode, 401);
+      assert.equal(
+        (
+          await f.db.query(
+            'SELECT * FROM account_connections WHERE applicant_id=$1',
+            [f.alice],
+          )
+        ).rows.length,
+        0,
+      );
+      assert.equal(
+        (
+          await f.db.query(
+            'SELECT * FROM google_identities WHERE applicant_id=$1',
+            [f.alice],
+          )
+        ).rows.length,
+        0,
+      );
+    } finally {
+      release();
+      await f.close();
+    }
   }
 });
