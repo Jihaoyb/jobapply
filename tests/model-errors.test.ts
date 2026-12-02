@@ -40,6 +40,8 @@ for (const [status, code, expected] of [
             {
               error: {
                 code,
+                param:
+                  status === 400 ? 'text.format' : 'private-key-never-show',
                 message: 'private-key-never-show sensitive posting text',
               },
             },
@@ -61,6 +63,8 @@ for (const [status, code, expected] of [
       });
       const item = view.json().decisions[0];
       assert.match(item.rationale, new RegExp(expected));
+      if (status === 400)
+        assert.match(item.rationale, /parameter: text\.format/);
       assert.equal(item.ticketCause, 'provider_limit');
       assert.equal(item.ticketOpen, true);
       assert.ok(!view.body.includes('private-key-never-show'));

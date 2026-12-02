@@ -29,9 +29,11 @@ export class ModelCallError extends Error {
   }
 }
 async function rejectedRequest(response: Response): Promise<ModelCallError> {
-  let code: unknown;
+  let code: unknown, param: unknown;
   try {
-    code = (await response.json())?.error?.code;
+    const error = (await response.json())?.error;
+    code = error?.code;
+    param = error?.param;
   } catch {}
   if (response.status === 401)
     return new ModelCallError(
@@ -61,7 +63,7 @@ async function rejectedRequest(response: Response): Promise<ModelCallError> {
   if (response.status === 400)
     return new ModelCallError(
       'invalid_request',
-      'OpenAI rejected the request settings (HTTP 400). Check the configured model and its supported request parameters.',
+      `OpenAI rejected the request settings (HTTP 400)${typeof param === 'string' && ['model', 'input', 'instructions', 'reasoning.effort', 'text.format', 'text.format.type', 'text.format.schema', 'max_output_tokens', 'store'].includes(param) ? `; parameter: ${param}` : ''}. Check the configured model and its supported request parameters.`,
     );
   if (response.status >= 500)
     return new ModelCallError(
@@ -117,6 +119,12 @@ export function modelCaller(
       completed = false;
     let failure: ModelCallError | null = null,
       receivedResponse = false;
+    // Send the same contract enforced locally as a strict Responses API schema.
+    // Structured output avoids legacy JSON-mode compatibility and prompt checks.
+    const { $schema: _dialect, ...outputSchema } = z.toJSONSchema(
+      request.output,
+      { target: 'draft-7' },
+    );
     try {
       const response = await transport('https://api.openai.com/v1/responses', {
         method: 'POST',
@@ -132,7 +140,14 @@ export function modelCaller(
           reasoning: { effort: 'low' },
           store: false,
           max_output_tokens: 4000,
-          text: { format: { type: 'json_object' } },
+          text: {
+            format: {
+              type: 'json_schema',
+              name: 'jobapply_result',
+              strict: true,
+              schema: outputSchema,
+            },
+          },
         }),
       });
       if (!response.ok) throw await rejectedRequest(response);

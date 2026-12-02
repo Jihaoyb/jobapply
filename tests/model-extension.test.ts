@@ -57,6 +57,17 @@ test('single model boundary uses configured models, validates output and records
     assert.equal(requests[0].model, 'configured-sol');
     assert.equal(requests[0].store, false);
     assert.equal(requests[0].reasoning.effort, 'low');
+    assert.deepEqual(requests[0].text.format, {
+      type: 'json_schema',
+      name: 'jobapply_result',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: { passed: { type: 'boolean' } },
+        required: ['passed'],
+        additionalProperties: false,
+      },
+    });
     output = '{"passed":"invalid"}';
     await assert.rejects(
       () => call({ ...request, purpose: 'answer_equivalence' }),

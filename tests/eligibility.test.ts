@@ -244,6 +244,16 @@ test('Sol route uses Responses low reasoning, verifies the quote and persists mo
     assert.deepEqual(requests[0].reasoning, { effort: 'low' });
     assert.equal(requests[0].store, false);
     assert.match(requests[0].instructions, /JSON/);
+    const format = requests[0].text.format;
+    assert.equal(format.type, 'json_schema');
+    assert.equal(format.strict, true);
+    assert.deepEqual(format.schema.required, ['decision', 'quote', 'reason']);
+    assert.deepEqual(format.schema.properties.decision.enum, [
+      'excluded',
+      'passed',
+      'unclear',
+    ]);
+    assert.equal(format.schema.additionalProperties, false);
     assert.ok(
       JSON.parse(requests[0].input).passages.join(' ').includes('visa'),
     );
