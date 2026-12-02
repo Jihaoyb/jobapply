@@ -1,3 +1,4 @@
+import { readPosting } from './capture-reader.js';
 import { parsePairing } from './core.js';
 const form = document.querySelector('#capture-form');
 const status = document.querySelector('#status');
@@ -124,7 +125,19 @@ async function init() {
           : 'Dismissed. Nothing was sent to your ledger.',
       );
       document.querySelector('#again').hidden = !stored.dismissed;
-    } else setStatus('Your unsent capture is ready to retry.');
+    } else {
+      if (!String(stored.data.employer ?? '').trim()) {
+        try {
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: readPosting,
+          });
+          if (result.result?.employer)
+            form.elements.namedItem('employer').value = result.result.employer;
+        } catch {}
+      }
+      setStatus('Your unsent capture is ready to retry.');
+    }
   } else {
     clientCaptureId = crypto.randomUUID();
     let data = {
@@ -137,63 +150,7 @@ async function init() {
     try {
       const [result] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: () => {
-          let posting;
-          function find(value) {
-            if (!value || typeof value !== 'object') return;
-            if (Array.isArray(value)) {
-              for (const item of value) find(item);
-              return;
-            }
-            if (
-              value['@type'] === 'JobPosting' ||
-              (Array.isArray(value['@type']) &&
-                value['@type'].includes('JobPosting'))
-            )
-              posting ??= value;
-            if (value['@graph']) find(value['@graph']);
-          }
-          for (const script of document.querySelectorAll(
-            'script[type="application/ld+json"]',
-          ))
-            try {
-              find(JSON.parse(script.textContent));
-            } catch {}
-          // Parse markup inertly. Never execute page scripts or follow an application link.
-          const description = posting?.description
-            ? new DOMParser().parseFromString(
-                String(posting.description),
-                'text/html',
-              ).body.textContent
-            : '';
-          const applicationLink = [
-            ...document.querySelectorAll('a[href]'),
-          ].find(
-            (link) =>
-              /^(apply|apply now|apply for this job)$/i.test(
-                link.textContent.trim(),
-              ) && /^https?:/.test(link.href),
-          );
-          return {
-            title: String(
-              posting?.title ??
-                document.querySelector('h1')?.textContent ??
-                document.title,
-            )
-              .trim()
-              .slice(0, 300),
-            employer: String(posting?.hiringOrganization?.name ?? '').slice(
-              0,
-              300,
-            ),
-            applicationUrl: applicationLink?.href ?? location.href,
-            postingText: String(
-              description ||
-                document.querySelector('main,article')?.innerText ||
-                document.body.innerText,
-            ).slice(0, 150000),
-          };
-        },
+        func: readPosting,
       });
       data = { ...data, ...result.result };
       setStatus('Review the text and employer application link.');
