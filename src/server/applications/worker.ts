@@ -290,7 +290,14 @@ export async function prepareApplication(
       owner,
       jobId,
       'unsupported_form',
-      'This form has controls that need manual review. Defer it and complete the application manually.',
+      `Unsupported controls: ${snapshot.fields
+        .filter((f) => f.kind === 'unsupported')
+        .map((f) => f.question)
+        .join('; ')
+        .slice(
+          0,
+          1000,
+        )}. Retry after updating the extension, or defer and complete manually.`,
       'defer',
     );
     return { status: 'paused' as const };
@@ -493,6 +500,41 @@ export async function attachDocument(
     );
   });
   return { attached: true };
+}
+export async function retryUnsupportedForm(
+  db: Database,
+  owner: string,
+  ticketId: string,
+) {
+  await db.transaction(async (sql) => {
+    await lockApplicant(sql, owner);
+    const ticket = await lockOpenTicketTx(sql, owner, ticketId);
+    if (ticket.cause !== 'unsupported_form')
+      throw new HttpError(
+        409,
+        'Only an unsupported-form ticket can use this retry',
+      );
+    const job = (
+      await sql.query(
+        'SELECT status FROM jobs WHERE id=$1 AND applicant_id=$2 FOR UPDATE',
+        [ticket.job_id, owner],
+      )
+    ).rows[0];
+    if (job?.status !== 'paused')
+      throw new HttpError(409, 'This application is no longer paused');
+    await sql.query(
+      'UPDATE application_runs SET snapshot=NULL,answer_session_id=NULL WHERE applicant_id=$1 AND job_id=$2',
+      [owner, ticket.job_id],
+    );
+    await closeTicketTx(
+      sql,
+      owner,
+      ticket,
+      { outcome: 'no_change', value: 'Retry form with updated extension' },
+      ticket.resume_status,
+    );
+  });
+  return { retried: true };
 }
 export async function authorizeSubmit(
   db: Database,

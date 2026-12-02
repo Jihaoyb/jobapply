@@ -12,6 +12,7 @@ import { captureJob } from '../src/server/ledger.js';
 import {
   nextApplication,
   prepareApplication,
+  pause,
 } from '../src/server/applications/worker.js';
 
 process.env.OPENAI_API_KEY = '';
@@ -106,6 +107,37 @@ await decideEligibility(
         )) as typeof fetch,
     ),
   },
+);
+const modernOwner = randomUUID();
+await db.query(
+  'INSERT INTO applicants(id,email,password_hash) VALUES($1,$2,$3)',
+  [
+    modernOwner,
+    'modern-preview@example.com',
+    hashPassword('preview-password-only'),
+  ],
+);
+const modernJob = await captureJob(
+  db,
+  modernOwner,
+  {
+    clientCaptureId: randomUUID(),
+    title: 'Modern form retry',
+    employer: 'Modern Example',
+    applicationUrl: 'https://boards.greenhouse.io/modernexample/jobs/1234',
+    discoveryUrl: 'https://example.com/modern',
+    postingText: 'Build reliable software.',
+  },
+  'manual',
+);
+await nextApplication(db, modernOwner);
+await pause(
+  db,
+  modernOwner,
+  modernJob.id,
+  'unsupported_form',
+  'Form reader: dropdown selection needs retry.',
+  'defer',
 );
 const accountEmails: AccountEmail[] = [];
 const app = await createApp(db, {

@@ -292,9 +292,11 @@ export function TicketPage({
         <section>
           <h2 id="ticket-decide-title">Decide</h2>
           <div className="ticket-actions">
-            {['required_file', 'uncertain_submission'].includes(
-              ticket.cause,
-            ) && (
+            {[
+              'required_file',
+              'uncertain_submission',
+              'unsupported_form',
+            ].includes(ticket.cause) && (
               <ApplicationTicket
                 key={ticket.id}
                 ticket={ticket}

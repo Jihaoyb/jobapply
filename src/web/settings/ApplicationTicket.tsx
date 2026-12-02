@@ -26,6 +26,27 @@ export function ApplicationTicket({
   }
   return (
     <div className="application-review">
+      {ticket.cause === 'unsupported_form' && (
+        <>
+          <p className="muted">
+            Reload the Jobapply extension first. Then retry and choose Open next
+            application in its popup. This does not submit the application.
+          </p>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(() =>
+                api(`/api/applications/tickets/${ticket.id}/retry`, {
+                  method: 'POST',
+                  body: '{}',
+                }),
+              )
+            }
+          >
+            Retry with updated extension
+          </button>
+        </>
+      )}
       {ticket.cause === 'required_file' && (
         <form
           className="application-review"

@@ -12,7 +12,15 @@ export const applicationProfile = z.object({
 });
 export type ApplicationProfile = z.infer<typeof applicationProfile>;
 export const boundField = formField.extend({
-  kind: z.enum(['text', 'select', 'radio', 'checkbox', 'file', 'unsupported']),
+  kind: z.enum([
+    'text',
+    'select',
+    'radio',
+    'checkbox',
+    'file',
+    'combobox',
+    'unsupported',
+  ]),
   accept: z.string().max(500).default(''),
 });
 export const formSnapshot = z.object({

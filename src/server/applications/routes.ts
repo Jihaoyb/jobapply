@@ -8,6 +8,7 @@ import { configuredModelCaller } from '../model.js';
 import {
   assertWorker,
   attachDocument,
+  retryUnsupportedForm,
   authorizeSubmit,
   claimWorker,
   nextApplication,
@@ -80,6 +81,13 @@ export async function registerApplicationRoutes(
       await auth.dashboardOwner(req, true),
       id.parse((req.params as { id: string }).id),
       z.object({ documentId: id }).parse(req.body).documentId,
+    ),
+  );
+  app.post('/api/applications/tickets/:id/retry', async (req) =>
+    retryUnsupportedForm(
+      db,
+      await auth.dashboardOwner(req, true),
+      id.parse((req.params as { id: string }).id),
     ),
   );
   app.post(
@@ -205,12 +213,17 @@ export async function registerApplicationRoutes(
               409,
               'Record the uncertain submit outcome first',
             );
+          const detail = z
+            .object({ detail: z.string().trim().min(1).max(1000).optional() })
+            .parse(req.body ?? {}).detail;
           await pause(
             db,
             w.owner,
             jobId,
             'unsupported_form',
-            'The extension could not safely read or fill this application. Complete it manually or defer.',
+            detail
+              ? `Form reader: ${detail} Retry with the updated extension, or defer and complete manually.`
+              : 'The extension could not safely read or fill this application. Retry with the updated extension, or defer and complete manually.',
             'defer',
           );
           return { paused: true };

@@ -70,3 +70,77 @@ test('excluded jobs explain the stop without navigation; opening next continues 
     await f.close();
   }
 });
+
+test('API failures during preparation do not create unsupported-form tickets; page reader failures include their detail', async () => {
+  const priorChrome = (globalThis as any).chrome,
+    priorFetch = globalThis.fetch;
+  const calls: string[] = [],
+    session: any = {
+      applicationWorker: {
+        workerId: 'fixture-worker',
+        jobId: 'fixture-job',
+        tabId: 1,
+      },
+    };
+  let pageFails = false,
+    reported: any;
+  (globalThis as any).chrome = {
+    storage: {
+      local: {
+        get: async () => ({
+          pairing: {
+            serverUrl: 'https://fixture.example',
+            applicantId: 'fixture-owner',
+            token: 'fixture',
+          },
+        }),
+      },
+      session: {
+        get: async () => session,
+        set: async (v: any) => Object.assign(session, v),
+      },
+    },
+    scripting: {
+      executeScript: async () => {
+        if (pageFails)
+          throw Error('Cannot identify a unique label for field resume.');
+        return [
+          {
+            result: {
+              url: 'https://boards.greenhouse.io/acme/jobs/123',
+              fields: [],
+              text: 'Apply',
+            },
+          },
+        ];
+      },
+    },
+  };
+  globalThis.fetch = (async (url, options) => {
+    calls.push(String(url));
+    if (String(url).endsWith('/prepare'))
+      return Response.json({ error: 'Provider unavailable' }, { status: 503 });
+    if (String(url).endsWith('/unsupported'))
+      reported = JSON.parse(String(options?.body));
+    return Response.json({ alive: true });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      runApplicationAction('worker-prepare', 1),
+      /Provider unavailable/,
+    );
+    assert.ok(!calls.some((u) => u.endsWith('/unsupported')));
+    pageFails = true;
+    await assert.rejects(
+      runApplicationAction('worker-prepare', 1),
+      /unique label/,
+    );
+    assert.equal(
+      reported.detail,
+      'Cannot identify a unique label for field resume.',
+    );
+  } finally {
+    globalThis.fetch = priorFetch;
+    (globalThis as any).chrome = priorChrome;
+  }
+});

@@ -35,13 +35,19 @@ export async function runApplicationAction(action, tabId) {
     }
     return r.json();
   }
+  let pageFailure = null;
   async function page(action, payload) {
-    const [r] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: greenhousePage,
-      args: [action, payload ?? {}],
-    });
-    return r.result;
+    try {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: greenhousePage,
+        args: [action, payload ?? {}],
+      });
+      return r.result;
+    } catch (error) {
+      pageFailure = error;
+      throw error;
+    }
   }
   if (action === 'worker-next') {
     const result = await request('next');
@@ -195,9 +201,14 @@ export async function runApplicationAction(action, tabId) {
       );
     }
     // Validation errors may simply mean CAPTCHA is still pending; leave the form for review.
-    if (action === 'worker-prepare')
+    if (action === 'worker-prepare' && pageFailure)
       try {
-        await request(`${root}/unsupported`);
+        await request(`${root}/unsupported`, {
+          detail: String(pageFailure.message ?? 'Page reader failed').slice(
+            0,
+            1000,
+          ),
+        });
       } catch {}
     throw error;
   } finally {

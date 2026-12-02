@@ -458,3 +458,108 @@ test('final authorization rejects profile changes and stable fingerprints surviv
     await f.close();
   }
 });
+
+test('unsupported form retry requires its owner and origin, clears stale preparation and requeues without a submission', async () => {
+  const f = await fixture();
+  try {
+    const job = await capture(f.db, f.alice);
+    await nextApplication(f.db, f.alice);
+    const { pause } = await import('../src/server/applications/worker.js');
+    const ticket = await pause(
+      f.db,
+      f.alice,
+      job.id,
+      'unsupported_form',
+      'Custom dropdown failed',
+      'defer',
+    );
+    const url = `/api/applications/tickets/${ticket!.id}/retry`;
+    assert.equal(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url,
+          headers: { cookie: f.cookie },
+          payload: {},
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url,
+          headers: { origin, cookie: await f.login('bob@example.com') },
+          payload: {},
+        })
+      ).statusCode,
+      404,
+    );
+    const retried = await f.app.inject({
+      method: 'POST',
+      url,
+      headers: { origin, cookie: f.cookie },
+      payload: {},
+    });
+    assert.equal(retried.statusCode, 200, retried.body);
+    assert.equal((await jobRow(f.db, job.id)).status, 'ready');
+    assert.equal((await nextApplication(f.db, f.alice)).job?.id, job.id);
+    assert.equal(
+      (
+        await f.db.query('SELECT * FROM application_runs WHERE job_id=$1', [
+          job.id,
+        ])
+      ).rows[0].snapshot,
+      null,
+    );
+    assert.equal(
+      (await f.db.query('SELECT * FROM application_receipts')).rows.length,
+      0,
+    );
+    assert.equal(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url,
+          headers: { origin, cookie: f.cookie },
+          payload: {},
+        })
+      ).statusCode,
+      409,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test('modern combobox answers require approval and preserve exact option labels through preparation', async () => {
+  const f = await fixture();
+  try {
+    const job = await capture(f.db, f.alice);
+    await nextApplication(f.db, f.alice);
+    const form = snapshot(job.applicationUrl, [
+      field('country', 'Country*', 'combobox'),
+    ]);
+    assert.equal(
+      (await prepareApplication(f.db, f.alice, job.id, form)).status,
+      'paused',
+    );
+    const ticket = (await openTickets(f.db, f.alice))[0];
+    await resolveAnswerTicket(f.db, f.alice, ticket.id, {
+      action: 'answer_once',
+      answer: 'United States +1',
+    });
+    await nextApplication(f.db, f.alice);
+    const prepared = await prepareApplication(f.db, f.alice, job.id, form);
+    assert.equal(prepared.status, 'prepared');
+    if (prepared.status === 'prepared')
+      assert.equal(prepared.values.country, 'United States +1');
+    assert.equal(
+      (await f.db.query('SELECT * FROM application_receipts')).rows.length,
+      0,
+    );
+  } finally {
+    await f.close();
+  }
+});
