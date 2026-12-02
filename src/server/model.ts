@@ -18,6 +18,61 @@ interface ModelConfig {
   solModel: string;
   lunaModel: string;
 }
+/** Only curated messages cross the provider boundary; never expose raw provider errors. */
+export class ModelCallError extends Error {
+  constructor(
+    public readonly failure: string,
+    detail: string,
+  ) {
+    super(`Model call failed: ${detail}`);
+    this.name = 'ModelCallError';
+  }
+}
+async function rejectedRequest(response: Response): Promise<ModelCallError> {
+  let code: unknown;
+  try {
+    code = (await response.json())?.error?.code;
+  } catch {}
+  if (response.status === 401)
+    return new ModelCallError(
+      'authentication',
+      'OpenAI rejected the API key (HTTP 401). Check OPENAI_API_KEY in Railway, then redeploy.',
+    );
+  if (code === 'insufficient_quota')
+    return new ModelCallError(
+      'quota',
+      'OpenAI API quota is exhausted. Check the API project billing and spending limits before retrying.',
+    );
+  if (response.status === 403)
+    return new ModelCallError(
+      'permission',
+      'OpenAI denied this API project access (HTTP 403). Check key permissions and model access.',
+    );
+  if (response.status === 404 || code === 'model_not_found')
+    return new ModelCallError(
+      'model_access',
+      'The configured OpenAI model was not found or is unavailable to this API project. Check model access and OPENAI_SOL_MODEL.',
+    );
+  if (response.status === 429)
+    return new ModelCallError(
+      'rate_limit',
+      'OpenAI rate-limited the request (HTTP 429). Wait before retrying and check project limits.',
+    );
+  if (response.status === 400)
+    return new ModelCallError(
+      'invalid_request',
+      'OpenAI rejected the request settings (HTTP 400). Check the configured model and its supported request parameters.',
+    );
+  if (response.status >= 500)
+    return new ModelCallError(
+      'provider_unavailable',
+      'OpenAI returned a service error. Retry later.',
+    );
+  return new ModelCallError(
+    'request_rejected',
+    'OpenAI rejected the request. Check the API project configuration.',
+  );
+}
 const responseSchema = z.object({
   status: z.literal('completed'),
   model: z.string().min(1),
@@ -47,7 +102,11 @@ export function modelCaller(
       [request.jobId, request.applicantId],
     );
     if (!owner.rows.length) throw new HttpError(404, 'Job not found');
-    if (!config.apiKey) throw new Error('OpenAI is not configured');
+    if (!config.apiKey?.trim())
+      throw new ModelCallError(
+        'not_configured',
+        'OPENAI_API_KEY is missing. Configure it in Railway and redeploy.',
+      );
     const requestedModel =
       request.purpose === 'eligibility' ? config.solModel : config.lunaModel;
     let model = requestedModel,
@@ -56,6 +115,8 @@ export function modelCaller(
     const callId = randomUUID();
     let result: T | undefined,
       completed = false;
+    let failure: ModelCallError | null = null,
+      receivedResponse = false;
     try {
       const response = await transport('https://api.openai.com/v1/responses', {
         method: 'POST',
@@ -74,7 +135,8 @@ export function modelCaller(
           text: { format: { type: 'json_object' } },
         }),
       });
-      if (!response.ok) throw new Error('Provider request failed');
+      if (!response.ok) throw await rejectedRequest(response);
+      receivedResponse = true;
       const body: unknown = await response.json();
       // Usage still counts when a response is incomplete, refused, or fails validation.
       const accounting = z
@@ -100,8 +162,29 @@ export function modelCaller(
         .join('');
       result = request.output.parse(JSON.parse(text));
       completed = true;
-    } catch {
-      // Fail closed; caller decides whether to open a provider-limit/ambiguity ticket.
+    } catch (error) {
+      failure =
+        error instanceof ModelCallError
+          ? error
+          : error instanceof Error &&
+              ['TimeoutError', 'AbortError'].includes(error.name)
+            ? new ModelCallError(
+                'timeout',
+                'OpenAI did not finish within the request timeout. Retry later.',
+              )
+            : receivedResponse
+              ? new ModelCallError(
+                  'invalid_response',
+                  'OpenAI returned an incomplete response or output that did not match the expected format. Retry; repeated failures need investigation.',
+                )
+              : new ModelCallError(
+                  'network',
+                  'Could not reach OpenAI. Check network availability and retry.',
+                );
+      console.warn(
+        'OpenAI model request failed',
+        JSON.stringify({ failure: failure.failure, model: requestedModel }),
+      );
     }
     const status = completed ? ('completed' as const) : ('failed' as const);
     await db.transaction(async (sql) => {
@@ -136,7 +219,13 @@ export function modelCaller(
       );
     });
     if (!completed)
-      throw new Error('Model call failed; review or retry required');
+      throw (
+        failure ??
+        new ModelCallError(
+          'unknown',
+          'Screening failed. Retry or review manually.',
+        )
+      );
     return result as T;
   };
 }

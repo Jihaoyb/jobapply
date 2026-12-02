@@ -79,6 +79,9 @@ export function EligibilityPanel({
                     ` · ${item.model} (${item.promptVersion}, ${item.inputTokens ?? '?'} in / ${item.outputTokens ?? '?'} out)`}
                 </span>
               </p>
+              {item.rationale && (
+                <p className="eligibility-rationale">{item.rationale}</p>
+              )}
               {item.evidence ? (
                 <blockquote className="eligibility-quote">
                   {item.evidence}

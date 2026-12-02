@@ -9,7 +9,11 @@ import {
   openTicketTx,
   resolutionInput,
 } from '../ledger.js';
-import { configuredModelCaller, type ModelRequest } from '../model.js';
+import {
+  configuredModelCaller,
+  ModelCallError,
+  type ModelRequest,
+} from '../model.js';
 import {
   eligibilityTicketDecision,
   type EligibilityTicketDecision,
@@ -351,6 +355,8 @@ export async function decideEligibility(
     )?.id ?? null;
   const previousCall = await latestCall();
   let answer: SolOutput | null = null;
+  let failureDetail =
+    'The screening request failed. Retry or review the posting manually.';
   try {
     answer = await callModel({
       applicantId,
@@ -368,6 +374,7 @@ export async function decideEligibility(
     });
   } catch (error) {
     if (error instanceof HttpError) throw error;
+    if (error instanceof ModelCallError) failureDetail = error.message;
   }
   // The wrapper records exactly one model_calls row per attempted request (none
   // when OpenAI is not configured). The single worker runs one job at a time.
@@ -386,8 +393,9 @@ export async function decideEligibility(
       ...sol,
       evidence: null,
       reason: 'sol_unavailable',
+      rationale: failureDetail,
       cause: 'provider_limit',
-      question: `Sol could not screen this ${source} text (not configured or the request failed). Retry, or decide manually. Passage: “${excerpt(firstPassage.text)}”`,
+      question: `Sol could not screen this ${source} text. ${failureDetail} Passage: “${excerpt(firstPassage.text)}”`,
     });
 
   const verified = verifyQuote(text, answer.quote);

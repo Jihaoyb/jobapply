@@ -5,6 +5,8 @@ import { localDatabase } from './local-db.js';
 import { migrate } from '../src/server/db.js';
 import { createApp } from '../src/server/app.js';
 import type { AccountEmail } from '../src/server/accounts/email.js';
+import { modelCaller } from '../src/server/model.js';
+import { decideEligibility } from '../src/server/eligibility/decide.js';
 import { hashPassword } from '../src/server/auth.js';
 import { captureJob } from '../src/server/ledger.js';
 import {
@@ -59,6 +61,52 @@ await prepareApplication(db, owner, job.id, {
     },
   ],
 });
+const diagnosticsOwner = randomUUID();
+await db.query(
+  'INSERT INTO applicants(id,email,password_hash) VALUES($1,$2,$3)',
+  [
+    diagnosticsOwner,
+    'diagnostics-preview@example.com',
+    hashPassword('preview-password-only'),
+  ],
+);
+const diagnosticText = 'Visa sponsorship is available.';
+const diagnosticJob = await captureJob(
+  db,
+  diagnosticsOwner,
+  {
+    clientCaptureId: randomUUID(),
+    title: 'Diagnostics fixture',
+    employer: 'Diagnostics Example',
+    applicationUrl: 'https://boards.greenhouse.io/diagnostics/jobs/1234',
+    discoveryUrl: 'https://example.com/diagnostics',
+    postingText: diagnosticText,
+  },
+  'manual',
+);
+await decideEligibility(
+  db,
+  diagnosticsOwner,
+  diagnosticJob.id,
+  diagnosticText,
+  'posting',
+  {
+    callModel: modelCaller(
+      db,
+      { apiKey: 'synthetic', solModel: 'gpt-6.1-sol', lunaModel: 'gpt-6-luna' },
+      (async () =>
+        Response.json(
+          {
+            error: {
+              code: 'invalid_api_key',
+              message: 'Never expose raw provider text',
+            },
+          },
+          { status: 401 },
+        )) as typeof fetch,
+    ),
+  },
+);
 const accountEmails: AccountEmail[] = [];
 const app = await createApp(db, {
   origin,
