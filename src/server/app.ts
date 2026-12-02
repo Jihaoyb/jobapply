@@ -8,7 +8,7 @@ import type { Database } from './db.js';
 import {
   hashToken,
   opaqueToken,
-  verifyPassword,
+  verifyPasswordAsync,
   hashPassword,
 } from './auth.js';
 import { captureInput, id } from '../shared/contracts.js';
@@ -19,12 +19,27 @@ import {
   ticketFromRow,
   resolveTicket,
   resolutionInput,
+  appendEvent,
 } from './ledger.js';
+import { registerAnswerRoutes } from './answers/routes.js';
+import { registerReportRoutes } from './report/routes.js';
+import { registerOutreachRoutes } from './outreach/routes.js';
+import { registerEligibilityRoutes } from './eligibility/routes.js';
+import { registerIdentityRoutes } from './identity/routes.js';
+import { eligibilityQueueGate } from './screening.js';
+import { registerIntegrationRoutes } from './integrations/routes.js';
+import { registerApplicationRoutes } from './applications/routes.js';
+import type { GoogleConfig } from './integrations/google.js';
+import type { AccountConfig } from './accounts/email.js';
+import { createAccountService } from './accounts/service.js';
+import { registerAccountRoutes } from './accounts/routes.js';
 
 export interface AppConfig {
   origin: string;
   production: boolean;
   staticRoot?: string;
+  integrations?: GoogleConfig;
+  accounts?: AccountConfig;
 }
 export async function createApp(db: Database, config: AppConfig) {
   // 150k posting chars can exceed 450 KB as UTF-8 JSON; leave headroom.
@@ -34,12 +49,20 @@ export async function createApp(db: Database, config: AppConfig) {
       ? {
           level: 'info',
           redact: ['req.headers.authorization', 'req.headers.cookie'],
+          serializers: {
+            req: (req) => ({ method: req.method, url: req.url?.split('?')[0] }),
+          },
         }
       : false,
   });
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   const dummyPassword = hashPassword(opaqueToken());
+  const accounts = createAccountService(db, config.origin, {
+    encryptionKey: config.integrations?.encryptionKey,
+    ...config.accounts,
+  });
+  await registerAccountRoutes(app, db, accounts, config);
   const cookieName = config.production ? '__Host-jobapply' : 'jobapply';
   const cookieOptions = {
     httpOnly: true,
@@ -137,13 +160,22 @@ export async function createApp(db: Database, config: AppConfig) {
           [input.email.toLowerCase()],
         )
       ).rows[0];
-      const valid = verifyPassword(
+      const valid = await verifyPasswordAsync(
         input.password,
         row?.password_hash ?? dummyPassword,
       );
       if (!valid || !row) throw new HttpError(401, 'Invalid email or password');
       const token = opaqueToken();
       await db.transaction(async (sql) => {
+        // A reset can finish while scrypt is running; never mint a session from an old hash.
+        const current = (
+          await sql.query(
+            'SELECT password_hash FROM applicants WHERE id=$1 FOR UPDATE',
+            [row.id],
+          )
+        ).rows[0];
+        if (current?.password_hash !== row.password_hash)
+          throw new HttpError(401, 'Invalid email or password');
         await sql.query('DELETE FROM sessions WHERE expires_at<=now()');
         // Rotate an existing browser session instead of leaving it active.
         if (req.cookies[cookieName])
@@ -176,7 +208,7 @@ export async function createApp(db: Database, config: AppConfig) {
   app.get('/api/pairings', async (req) => {
     const owner = await dashboardOwner(req);
     const result = await db.query(
-      'SELECT id,label,created_at AS "createdAt",revoked_at AS "revokedAt" FROM pairing_tokens WHERE applicant_id=$1 ORDER BY created_at DESC',
+      'SELECT id,label,worker_enabled AS "workerEnabled",created_at AS "createdAt",revoked_at AS "revokedAt" FROM pairing_tokens WHERE applicant_id=$1 ORDER BY created_at DESC',
       [owner],
     );
     return { pairings: result.rows };
@@ -208,6 +240,32 @@ export async function createApp(db: Database, config: AppConfig) {
     );
     if (!result.rows.length) throw new HttpError(404, 'Pairing not found');
     return { revoked: true };
+  });
+  app.patch('/api/pairings/:id', async (req) => {
+    const owner = await dashboardOwner(req, true),
+      pairingId = id.parse((req.params as { id: string }).id);
+    const { workerEnabled } = z
+      .object({ workerEnabled: z.boolean() })
+      .parse(req.body);
+    const changed = await db.query(
+      'UPDATE pairing_tokens SET worker_enabled=$3 WHERE applicant_id=$1 AND id=$2 AND revoked_at IS NULL RETURNING id',
+      [owner, pairingId, workerEnabled],
+    );
+    if (!changed.rows.length)
+      throw new HttpError(404, 'Active pairing not found');
+    if (
+      workerEnabled &&
+      !(
+        await db.query(
+          "SELECT 1 FROM ledger_events WHERE applicant_id=$1 AND name='adapter.available' AND payload->>'host'='greenhouse'",
+          [owner],
+        )
+      ).rows.length
+    )
+      await appendEvent(db, owner, null, 'adapter.available', {
+        host: 'greenhouse',
+      });
+    return { saved: true };
   });
   app.get('/api/jobs', async (req) => {
     const owner = await dashboardOwner(req);
@@ -254,6 +312,11 @@ export async function createApp(db: Database, config: AppConfig) {
       resolutionInput.parse(req.body),
     );
   });
+  await registerEligibilityRoutes(app, db, {
+    dashboardOwner,
+    // Sol retries go through the same pre-eligibility queue gate as the worker path.
+    eligibility: { queueGate: eligibilityQueueGate },
+  });
   app.get('/api/extension/:ownerId/pairing', async (req) => {
     const owner = id.parse((req.params as { ownerId: string }).ownerId);
     return { applicantId: await extensionOwner(req, owner) };
@@ -263,7 +326,23 @@ export async function createApp(db: Database, config: AppConfig) {
     await extensionOwner(req, owner);
     return captureJob(db, owner, captureInput.parse(req.body), 'extension');
   });
+  await registerAnswerRoutes(app, db, { dashboardOwner });
+  await registerReportRoutes(app, db, dashboardOwner);
+  await registerOutreachRoutes(app, db, dashboardOwner, config);
+  await registerIntegrationRoutes(app, db, dashboardOwner, {
+    origin: config.origin,
+    production: config.production,
+    ...config.integrations,
+    emailAvailable: () => accounts.available,
+  });
+  await registerApplicationRoutes(
+    app,
+    db,
+    { dashboardOwner, extensionOwner },
+    config.integrations,
+  );
   // The extension credential intentionally has no access to ledger read/admin APIs.
+  await registerIdentityRoutes(app, db, { dashboardOwner });
   if (config.staticRoot) {
     await app.register(staticFiles, { root: config.staticRoot });
     app.get('/', (_req, reply) => reply.sendFile('index.html'));

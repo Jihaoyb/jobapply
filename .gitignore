@@ -5,3 +5,6 @@ dist/
 !.env.example
 .data/
 *.log
+.claude/worktrees/
+test-results/
+playwright-report/

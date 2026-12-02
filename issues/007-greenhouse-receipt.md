@@ -6,16 +6,17 @@
 
 ## What to build
 
-Deliver the first complete application with résumé upload, document tickets, final click and receipt reconciliation.
+Deliver the first complete application with résumé upload, document tickets, final click and receipt reconciliation. Implementation is fixture-verified; real extension and application acceptance remains open. See [P3 status](../docs/p3.md).
 
 ## Acceptance criteria
 
-- [ ] Skip optional supplemental files. Show required field and formats, allow attachment or deferral, and resume.
-- [ ] Replay selector plus acknowledgement text and persist screenshot, URL, text and time. Redirect alone creates a hold.
-- [ ] Only a confirmed receipt emits the outreach event.
-- [ ] Closes deferred checks: 004 cap change before submit blocks the click and an interrupted submit holds the employer; 005 form-revealed restriction reroutes; 006 resumes at the paused field.
-- [ ] Closes 003 integration: import two historical rows through the CSV flow, confirm one new job, and verify the next queued job for that employer stops before Sol.
-- [ ] The first live decision starts the seven-day clock. Emit `adapter.available` for Greenhouse.
+- [x] Skip optional supplemental files. Show required field and formats, allow attachment or deferral, and resume.
+- [x] Replay selector plus acknowledgement text and persist screenshot, URL, text and time. Redirect alone creates a hold.
+- [x] Only a confirmed receipt emits the outreach event.
+- [x] Fixture checks: 004 cap changes block submit and interruptions hold the employer; 005 form restrictions reroute; 006 resumes the paused field.
+- [x] CSV integration fixture: import two rows, confirm one new job, next employer job stops before Sol.
+- [x] Enabling application access emits `adapter.available`; the first newly selected posting starts the report clock.
+- [ ] Validate the unpacked extension on a real Greenhouse form and start the live seven-day pilot.
 
 ## Blocked by
 

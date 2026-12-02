@@ -112,6 +112,7 @@ class N013b p5
 ### P3 · First live application (1 agent, converge point)
 
 - Lands: 007 Greenhouse. Wires 004, 005, 006 into one form flow. Emits confirmed event, lane D goes live.
+- Account settings addition (2026-11-30): [014](../issues/014-account-connections.md) adds user-selectable Apollo/Hunter/manual contacts, Gmail OAuth before live email outreach, and explicit Google sign-in linking. See [implementation and launch checks](p3.md).
 - Closes deferred ACs: 004 cap change before submit blocks the click and an interrupted submit holds the employer; 005 form-revealed restriction reroutes; 006 resumes at the paused field; 003 import two CSV rows, confirm one, next queued job stops before Sol.
 - Clock: the first live decision here starts the seven days. Emit `adapter.available` for Greenhouse.
 - Testable: one real Greenhouse submission, receipt (selector, text, screenshot, URL), redirect-only creates a hold, outreach ticket appears.
@@ -136,48 +137,48 @@ class N013b p5
 
 Candidate only. Arrows establish prerequisites, not durations. Lane C (006, one L) may run as long as Lane A (M + M). Revisit after 001 lands.
 
-| Issue | Lane | Size | Why |
-| --- | --- | --- | --- |
-| 001 | P1 | L | Extension + server + auth + deploy + contracts |
-| 002 | A | M | Two key schemes, alias table, dedupe fallback |
-| 003 | A | S | CSV parse + tickets |
-| 004 | A | M | Queue, date math, atomic recheck |
-| 005 | B | M | Two pattern lists, Sol call, quote verify, labeled set |
-| 006 | C | L | Matching tiers + 30–50 pair calibration + held-out eval |
-| 007 | P3 | L | First adapter + integration of three lanes + receipt |
-| 008 | P4 | S | Adapter on shared logic |
-| 009 | P4 | S | Adapter on shared logic |
-| 010 | D | M | Domain resolve, Apollo, gate, idempotency, Luna rank |
-| 011 | D | S | Ticket UI + one enrich call |
-| 012 | D | S | SMTP + two ledger events |
-| 013a | E | M | Three charts + fixture ledger |
-| 013b | P5 | S | Run on real ledger, write bottleneck |
+| Issue | Lane | Size | Why                                                     |
+| ----- | ---- | ---- | ------------------------------------------------------- |
+| 001   | P1   | L    | Extension + server + auth + deploy + contracts          |
+| 002   | A    | M    | Two key schemes, alias table, dedupe fallback           |
+| 003   | A    | S    | CSV parse + tickets                                     |
+| 004   | A    | M    | Queue, date math, atomic recheck                        |
+| 005   | B    | M    | Two pattern lists, Sol call, quote verify, labeled set  |
+| 006   | C    | L    | Matching tiers + 30–50 pair calibration + held-out eval |
+| 007   | P3   | L    | First adapter + integration of three lanes + receipt    |
+| 008   | P4   | S    | Adapter on shared logic                                 |
+| 009   | P4   | S    | Adapter on shared logic                                 |
+| 010   | D    | M    | Domain resolve, Apollo, gate, idempotency, Luna rank    |
+| 011   | D    | S    | Ticket UI + one enrich call                             |
+| 012   | D    | S    | SMTP + two ledger events                                |
+| 013a  | E    | M    | Three charts + fixture ledger                           |
+| 013b  | P5   | S    | Run on real ledger, write bottleneck                    |
 
 ## Relations to plan for
 
-| Between | Relation | Do |
-| --- | --- | --- |
-| 005 · 006 · 010 | All three call OpenAI. Three agents write three wrappers: merge conflict, three logging formats. | One wrapper in 001 contracts. 005 is the first consumer. |
-| 002 · 003 · 005 · 006 | All open review tickets. Ticket shape must be shared. | Ticket primitive in 001, not in 002. |
-| 001 → 013a | Report reads the ledger. Event names alone are not enough: waiting time needs pause open/close pairs, denominators need review outcomes, the funnel needs job ID and timestamps. | Full reporting contract in 001. 013a is Lane E in P2. |
-| 007 → 010 | The fixture event bypasses the real boundary. In production an event is not proof of confirmation. | Event wakes the worker; the worker reads persisted job status. AC: uncertain job plus confirmation event produces zero Apollo calls. AC: duplicate event produces one shortlist. |
-| 004 ↔ 007 | 004 ACs "cap change before submit" and "interrupted submit holds" need a real submit. | Tagged "verified in 007" in 004. Listed in 007 ACs. |
-| 003 ↔ 007 | A seeded ledger hides identity and date mismatches between imported rows and live jobs. | 007 AC: import two rows via CSV, confirm one, next queued job stops before Sol. |
-| 006 ↔ 007 | 006 needs form fields to resume into. Fields come from the 007 adapter. | 006 = matching core and ticket. 007 = field binding and resume check. |
-| 002 → 010 | Shared-ATS employers (`greenhouse:acme`) have no domain. Apollo needs one. | 002 adds a `domain` field. 010 fills it via enrich and confirm. |
-| 007 → 013b | Seven-day clock ambiguity: P3 goes live before P4 adapters exist. | Clock starts at the first live decision in 007. Each adapter logs `adapter.available`; the report shows per-host coverage. |
-| 008 · 009 · 012 → 013b | If any lands on day nine, a hard dependency makes the report two days late. | Soft for publication. Day seven publishes all three charts; missing adapters or outreach read as labeled gaps, not zeros. |
+| Between                | Relation                                                                                                                                                                         | Do                                                                                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 005 · 006 · 010        | All three call OpenAI. Three agents write three wrappers: merge conflict, three logging formats.                                                                                 | One wrapper in 001 contracts. 005 is the first consumer.                                                                                                                         |
+| 002 · 003 · 005 · 006  | All open review tickets. Ticket shape must be shared.                                                                                                                            | Ticket primitive in 001, not in 002.                                                                                                                                             |
+| 001 → 013a             | Report reads the ledger. Event names alone are not enough: waiting time needs pause open/close pairs, denominators need review outcomes, the funnel needs job ID and timestamps. | Full reporting contract in 001. 013a is Lane E in P2.                                                                                                                            |
+| 007 → 010              | The fixture event bypasses the real boundary. In production an event is not proof of confirmation.                                                                               | Event wakes the worker; the worker reads persisted job status. AC: uncertain job plus confirmation event produces zero Apollo calls. AC: duplicate event produces one shortlist. |
+| 004 ↔ 007              | 004 ACs "cap change before submit" and "interrupted submit holds" need a real submit.                                                                                            | Tagged "verified in 007" in 004. Listed in 007 ACs.                                                                                                                              |
+| 003 ↔ 007              | A seeded ledger hides identity and date mismatches between imported rows and live jobs.                                                                                          | 007 AC: import two rows via CSV, confirm one, next queued job stops before Sol.                                                                                                  |
+| 006 ↔ 007              | 006 needs form fields to resume into. Fields come from the 007 adapter.                                                                                                          | 006 = matching core and ticket. 007 = field binding and resume check.                                                                                                            |
+| 002 → 010              | Shared-ATS employers (`greenhouse:acme`) have no domain. Apollo needs one.                                                                                                       | 002 adds a `domain` field. 010 fills it via enrich and confirm.                                                                                                                  |
+| 007 → 013b             | Seven-day clock ambiguity: P3 goes live before P4 adapters exist.                                                                                                                | Clock starts at the first live decision in 007. Each adapter logs `adapter.available`; the report shows per-host coverage.                                                       |
+| 008 · 009 · 012 → 013b | If any lands on day nine, a hard dependency makes the report two days late.                                                                                                      | Soft for publication. Day seven publishes all three charts; missing adapters or outreach read as labeled gaps, not zeros.                                                        |
 
 ## Blocked-by edits (applied to issue files)
 
-| Issue | Was | Now |
-| --- | --- | --- |
-| 001 | none | none; ACs gain the contracts checklist |
-| 002 | 001 | 001; AC adds `domain` field |
-| 003 | 002 | 002; AC adds "integration check runs in 007" |
-| 004 | 003 | 002 (003 soft); submit-time ACs tagged "verified in 007" |
-| 005 | 004 | 001; AC adds form-revealed reroute "verified in 007" |
-| 006 | 005 | 001; AC adds resume-at-field "verified in 007" |
-| 007 | 006 | 004, 005, 006 (003 soft); ACs gain deferred checks and clock start |
-| 010 | 007 | 002 (007 soft); ACs gain status gate and idempotency |
-| 013 | 008, 009, 012 | 013a ← 001; 013b ← 007, 013a (008, 009, 012 soft); ACs add clock rule and day-seven publish with coverage labels |
+| Issue | Was           | Now                                                                                                              |
+| ----- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 001   | none          | none; ACs gain the contracts checklist                                                                           |
+| 002   | 001           | 001; AC adds `domain` field                                                                                      |
+| 003   | 002           | 002; AC adds "integration check runs in 007"                                                                     |
+| 004   | 003           | 002 (003 soft); submit-time ACs tagged "verified in 007"                                                         |
+| 005   | 004           | 001; AC adds form-revealed reroute "verified in 007"                                                             |
+| 006   | 005           | 001; AC adds resume-at-field "verified in 007"                                                                   |
+| 007   | 006           | 004, 005, 006 (003 soft); ACs gain deferred checks and clock start                                               |
+| 010   | 007           | 002 (007 soft); ACs gain status gate and idempotency                                                             |
+| 013   | 008, 009, 012 | 013a ← 001; 013b ← 007, 013a (008, 009, 012 soft); ACs add clock rule and day-seven publish with coverage labels |

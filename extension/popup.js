@@ -1,8 +1,34 @@
+import { readPosting } from './capture-reader.js';
 import { parsePairing } from './core.js';
 const form = document.querySelector('#capture-form');
 const status = document.querySelector('#status');
 const panel = document.querySelector('#pairing-panel');
 let draftKey, clientCaptureId;
+for (const action of ['worker-next', 'worker-prepare', 'worker-submit'])
+  document.getElementById(action).onclick = async () => {
+    try {
+      const granted = await chrome.permissions.request({
+        origins: [
+          'https://boards.greenhouse.io/*',
+          'https://job-boards.greenhouse.io/*',
+        ],
+      });
+      if (!granted)
+        throw new Error('Greenhouse permission is needed to run applications');
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (!tab?.id) throw new Error('Open an application tab');
+      setBusy(true);
+      const result = await send({ action, tabId: tab.id });
+      setStatus(result.message);
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 function setStatus(message) {
   status.textContent = message;
 }
@@ -45,6 +71,7 @@ document.querySelector('#pair-form').onsubmit = async (event) => {
 document.querySelector('#forget').onclick = async () => {
   const { pairing } = await chrome.storage.local.get('pairing');
   await chrome.storage.local.remove('pairing');
+  await chrome.storage.session.remove('applicationWorker');
   if (pairing)
     await chrome.permissions.remove({ origins: [`${pairing.serverUrl}/*`] });
   setStatus('Local pairing removed. Revoke its token in the dashboard too.');
@@ -98,7 +125,19 @@ async function init() {
           : 'Dismissed. Nothing was sent to your ledger.',
       );
       document.querySelector('#again').hidden = !stored.dismissed;
-    } else setStatus('Your unsent capture is ready to retry.');
+    } else {
+      if (!String(stored.data.employer ?? '').trim()) {
+        try {
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: readPosting,
+          });
+          if (result.result?.employer)
+            form.elements.namedItem('employer').value = result.result.employer;
+        } catch {}
+      }
+      setStatus('Your unsent capture is ready to retry.');
+    }
   } else {
     clientCaptureId = crypto.randomUUID();
     let data = {
@@ -111,63 +150,7 @@ async function init() {
     try {
       const [result] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: () => {
-          let posting;
-          function find(value) {
-            if (!value || typeof value !== 'object') return;
-            if (Array.isArray(value)) {
-              for (const item of value) find(item);
-              return;
-            }
-            if (
-              value['@type'] === 'JobPosting' ||
-              (Array.isArray(value['@type']) &&
-                value['@type'].includes('JobPosting'))
-            )
-              posting ??= value;
-            if (value['@graph']) find(value['@graph']);
-          }
-          for (const script of document.querySelectorAll(
-            'script[type="application/ld+json"]',
-          ))
-            try {
-              find(JSON.parse(script.textContent));
-            } catch {}
-          // Parse markup inertly. Never execute page scripts or follow an application link.
-          const description = posting?.description
-            ? new DOMParser().parseFromString(
-                String(posting.description),
-                'text/html',
-              ).body.textContent
-            : '';
-          const applicationLink = [
-            ...document.querySelectorAll('a[href]'),
-          ].find(
-            (link) =>
-              /^(apply|apply now|apply for this job)$/i.test(
-                link.textContent.trim(),
-              ) && /^https?:/.test(link.href),
-          );
-          return {
-            title: String(
-              posting?.title ??
-                document.querySelector('h1')?.textContent ??
-                document.title,
-            )
-              .trim()
-              .slice(0, 300),
-            employer: String(posting?.hiringOrganization?.name ?? '').slice(
-              0,
-              300,
-            ),
-            applicationUrl: applicationLink?.href ?? location.href,
-            postingText: String(
-              description ||
-                document.querySelector('main,article')?.innerText ||
-                document.body.innerText,
-            ).slice(0, 150000),
-          };
-        },
+        func: readPosting,
       });
       data = { ...data, ...result.result };
       setStatus('Review the text and employer application link.');
