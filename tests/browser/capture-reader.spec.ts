@@ -49,6 +49,45 @@ test('employer capture uses structured data or a matching Greenhouse role title,
   }
 });
 
+test('MongoDB careers capture uses company metadata and separates role from location', async ({
+  page,
+}) => {
+  const html =
+    '<title>Software Engineer</title><meta property="og:site_name" content="MongoDB"><meta property="og:title" content="Software Engineer"><h1>Software Engineer<span>United States</span></h1>';
+  await page.route('https://**/*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: html }),
+  );
+  for (const [url, employer, title] of [
+    [
+      'https://www.mongodb.com/careers/jobs/8065483',
+      'MongoDB',
+      'Software Engineer',
+    ],
+    [
+      'https://mongodb.com/careers/jobs/8065483',
+      'MongoDB',
+      'Software Engineer',
+    ],
+    [
+      'https://www.mongodb.com.evil.example/careers/jobs/8065483',
+      '',
+      'Software EngineerUnited States',
+    ],
+    [
+      'https://www.mongodb.com/blog/example',
+      '',
+      'Software EngineerUnited States',
+    ],
+  ]) {
+    await page.goto(url);
+    await page.addScriptTag({ content: await readSource() });
+    const result = await page.evaluate(() => (window as any).readPosting());
+    expect(result.employer).toBe(employer);
+    expect(result.title).toBe(title);
+    expect(result.applicationUrl).toBe(url);
+  }
+});
+
 test('reopening a blank unsent draft detects employer while preserving manual values and capture ID', async ({
   page,
 }) => {

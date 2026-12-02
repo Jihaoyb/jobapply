@@ -34,7 +34,7 @@ export function readPosting() {
     String(value ?? '')
       .replace(/\s+/g, ' ')
       .trim();
-  const title = clean(
+  let title = clean(
     posting?.title ||
       document.querySelector('h1')?.textContent ||
       document.title,
@@ -70,6 +70,23 @@ export function readPosting() {
         if (employer) break;
       }
     }
+  }
+  // MongoDB hosts its job description around a cross-origin Greenhouse form.
+  // Its h1 includes location without a separator; the Open Graph title is the role.
+  // Restrict site branding to this verified employer-owned careers route.
+  const mongodbCareer =
+    ['mongodb.com', 'www.mongodb.com'].includes(location.hostname) &&
+    /^\/careers\/jobs\/\d+\/?$/.test(location.pathname);
+  if (mongodbCareer) {
+    const siteName = clean(
+      document.querySelector('meta[property="og:site_name"]')?.content,
+    );
+    if (!employer && names.length === 0 && siteName === 'MongoDB')
+      employer = siteName;
+    const role = clean(
+      document.querySelector('meta[property="og:title"]')?.content,
+    );
+    if (!posting?.title && role && role === clean(document.title)) title = role;
   }
   return {
     title: title.slice(0, 300),
